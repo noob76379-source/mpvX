@@ -183,45 +183,6 @@ fun PlaylistActionSheet(
         }
       }
 
-      // Import YouTube playlist card
-      Card(
-        onClick = {
-          showYoutubeDialog = true
-        },
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-          containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        shape = MaterialTheme.shapes.extraLarge,
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-          horizontalArrangement = Arrangement.spacedBy(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.Filled.SmartDisplay,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp),
-          )
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.import_youtube_playlist),
-              style = MaterialTheme.typography.bodyLarge,
-              fontWeight = FontWeight.Medium,
-            )
-            Text(
-              text = stringResource(R.string.import_youtube_playlist_desc),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-
       Spacer(modifier = Modifier.height(8.dp))
     }
   }
