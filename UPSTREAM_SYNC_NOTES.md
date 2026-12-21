@@ -7,7 +7,7 @@ Working branch: rex-upstream-sync-v6-no-addons
 Base: mpvX master (unchanged)
 
 ## Status
-- Branch is a safe audit workspace; no bulk upstream source port has been applied yet.
+- Branch is a safe audit workspace; initial reviewed source/dependency sync has started.
 - mpvX master is untouched.
 - Source comparison of upstream v6.0.0 tag to current upstream master: 39 commits / 143 changed files.
 - Upstream v6.0.0 includes major UI/player changes; current master includes subsequent fixes and enhancements.
@@ -33,6 +33,10 @@ Base: mpvX master (unchanged)
 5. Remove community links/references if present; preserve open-source license/attribution obligations.
 6. Port upstream changes in small batches, reviewing diff and tests for each.
 7. Do not merge into master or claim a successful build until CI/build and migration checks pass.
+
+## Changes applied so far
+- Updated the `mpv-lib` dependency from mpvX baseline `v0.0.9` to upstream current `v0.1.2` (upstream v6.0.0 tag uses `v0.1.0`). This is a contained native playback-engine dependency update; app ID and database files remain untouched.
+- Not yet build-verified. Native library API/runtime compatibility and actual playback need CI/device testing before treating this as release-ready.
 
 ## Next steps
 - Compare mpvX master against upstream v6.0.0/current master to map divergence and custom features.
