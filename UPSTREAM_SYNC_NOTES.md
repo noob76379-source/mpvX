@@ -67,3 +67,10 @@ Base: mpvX master (unchanged)
 - Updated `.github/workflows/build.yml` so pull requests run `./gradlew assembleRelease` without needing the repository's private signing secrets.
 - Keystore decoding, APK signing/verification, and signed artifact uploads now run only on pushes to `master`.
 - This lets the upstream-sync draft PR provide an actual compile check instead of failing at the secret-dependent signing stage. The workflow itself has not yet been observed completing successfully on this branch.
+
+
+## CI dependency-resolution blocker and safe adjustment (2026-12-21)
+- Retrieved the first failed PR build logs. Gradle failed during dependency resolution before Kotlin compilation: the configured GitHub Pages/JitPack repositories could not resolve `com.github.sfsakhawat999:mpvRex-libmpv:v0.1.2`. This is a publication/resolution blocker, not yet evidence of a source-code compile error.
+- Switched the dependency to upstream v6.0.0's `v0.1.0` library version, which is the known upstream release baseline. This avoids assuming that the newer v0.1.2 coordinate is available in the configured artifact repository.
+- Triggered a new branch build through the dependency commit. Keep this update provisional until Gradle resolves it and the build completes; if it still fails, inspect artifact publication/repository metadata before making another version change.
+- No source files, app ID, database schema, or user data handling were changed as part of this dependency-resolution fix.
