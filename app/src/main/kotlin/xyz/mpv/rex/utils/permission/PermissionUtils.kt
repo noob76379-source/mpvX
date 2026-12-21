@@ -22,7 +22,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import xyz.mpv.rex.BuildConfig
+import xyz.mpv.rex.R
 import xyz.mpv.rex.domain.media.model.Video
 import xyz.mpv.rex.utils.history.RecentlyPlayedOps
 import xyz.mpv.rex.utils.media.MediaLibraryEvents
@@ -41,6 +46,77 @@ import java.io.File
  */
 object PermissionUtils {
   private const val FILE_ACCESS_TAG = "FileAccessRequest"
+  
+  /**
+   * Check if storage permission is currently granted.
+   */
+  fun isStoragePermissionGranted(context: Context): Boolean =
+    if (!BuildConfig.SCOPED_STORAGE_ONLY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      android.os.Environment.isExternalStorageManager()
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.READ_MEDIA_VIDEO,
+      ) == PackageManager.PERMISSION_GRANTED
+    } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+      ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+      ) == PackageManager.PERMISSION_GRANTED
+    } else {
+      ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+      ) == PackageManager.PERMISSION_GRANTED
+    }
+
+  /**
+   * Launch system storage permission request (All Files Access settings on Android 11+ non-playstore, or runtime permission).
+   */
+  fun requestStorageAccess(context: Context, onRequestPermission: () -> Unit) {
+    if (BuildConfig.SCOPED_STORAGE_ONLY) {
+      onRequestPermission()
+    } else {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // Some OEM builds (e.g. Android 11 go devices) ship without an activity for either
+        // all-files-access intent, so every candidate must be guarded and we fall back to the
+        // app's own details page / the runtime permission instead of crashing (issue #471).
+        val candidates =
+          listOf(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+              data = Uri.parse("package:${context.packageName}")
+            },
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            Intent(
+              Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              Uri.parse("package:${context.packageName}"),
+            ),
+          )
+
+        val started =
+          candidates.any { intent ->
+            runCatching {
+              // startActivity throws ActivityNotFoundException synchronously when nothing handles it.
+              // The NEW_TASK flag allows this to work from a non-Activity context as well.
+              if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              context.startActivity(intent)
+            }.isSuccess
+          }
+
+        if (!started) {
+          Log.w(FILE_ACCESS_TAG, "No settings activity available for all-files access")
+          runCatching {
+            android.widget.Toast
+              .makeText(context, R.string.permission_settings_unavailable, android.widget.Toast.LENGTH_LONG)
+              .show()
+          }
+          onRequestPermission()
+        }
+      } else {
+        onRequestPermission()
+      }
+    }
+  }
   
   private var mediaRequestLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
   private var resultOkCallback: () -> Unit = {}
@@ -235,7 +311,7 @@ object PermissionUtils {
     ): Pair<Int, Int> =
       withContext(Dispatchers.IO) {
         if (!BuildConfig.SCOPED_STORAGE_ONLY || hasManageStoragePermission()) {
-          deleteVideosDirectly(videos)
+          deleteVideosDirectly(context, videos)
         } else {
           deleteVideosScoped(context, videos)
         }
@@ -244,18 +320,33 @@ object PermissionUtils {
     /**
      * Delete videos using direct file operations (requires MANAGE_EXTERNAL_STORAGE on Android 11+)
      */
-    private suspend fun deleteVideosDirectly(videos: List<Video>): Pair<Int, Int> =
+    private suspend fun deleteVideosDirectly(context: Context, videos: List<Video>): Pair<Int, Int> =
       withContext(Dispatchers.IO) {
         var deleted = 0
         var failed = 0
+        val deletedPaths = mutableListOf<String>()
 
         for (video in videos) {
           try {
             val file = File(video.path)
             if (file.exists() && file.delete()) {
               deleted++
+              deletedPaths.add(video.path)
               RecentlyPlayedOps.onVideoDeleted(video.path)
               PlaybackStateOps.onVideoDeleted(video.path)
+
+              runCatching {
+                if (video.uri.scheme == "content") {
+                  context.contentResolver.delete(video.uri, null, null)
+                } else {
+                  context.contentResolver.delete(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.Video.Media.DATA} = ?",
+                    arrayOf(video.path)
+                  )
+                }
+              }
+              android.media.MediaScannerConnection.scanFile(context, arrayOf(video.path), null, null)
               Log.d(TAG, "✓ Deleted: ${video.displayName}")
             } else {
               failed++
@@ -267,8 +358,12 @@ object PermissionUtils {
           }
         }
 
-        // Notify that media library has changed
+        // Notify that media library has changed and purge from index
         if (deleted > 0) {
+          runCatching {
+            val hybridIndex = org.koin.core.context.GlobalContext.get().getOrNull<xyz.mpv.rex.database.repository.HybridMediaIndexRepository>()
+            hybridIndex?.removeEntries(deletedPaths)
+          }
           MediaLibraryEvents.notifyChanged()
         }
 
@@ -285,6 +380,7 @@ object PermissionUtils {
       withContext(Dispatchers.IO) {
         var deleted = 0
         var failed = 0
+        val deletedPaths = mutableListOf<String>()
 
         val contentVideos = videos.filter { it.uri.scheme == "content" }
         val fileVideos = videos.filter { it.uri.scheme != "content" }
@@ -294,6 +390,7 @@ object PermissionUtils {
           if (granted) {
             contentVideos.forEach { video ->
               deleted++
+              deletedPaths.add(video.path)
               RecentlyPlayedOps.onVideoDeleted(video.path)
               PlaybackStateOps.onVideoDeleted(video.path)
               Log.d(TAG, "✓ Deleted (scoped request): ${video.displayName}")
@@ -308,6 +405,7 @@ object PermissionUtils {
               val rows = context.contentResolver.delete(video.uri, null, null)
               if (rows > 0) {
                 deleted++
+                deletedPaths.add(video.path)
                 RecentlyPlayedOps.onVideoDeleted(video.path)
                 PlaybackStateOps.onVideoDeleted(video.path)
                 Log.d(TAG, "✓ Deleted (scoped): ${video.displayName}")
@@ -327,8 +425,10 @@ object PermissionUtils {
             val file = File(video.path)
             if (!file.exists() || file.delete()) {
               deleted++
+              deletedPaths.add(video.path)
               RecentlyPlayedOps.onVideoDeleted(video.path)
               PlaybackStateOps.onVideoDeleted(video.path)
+              android.media.MediaScannerConnection.scanFile(context, arrayOf(video.path), null, null)
               Log.d(TAG, "✓ Deleted (file fallback): ${video.displayName}")
             } else {
               failed++
@@ -341,11 +441,34 @@ object PermissionUtils {
         }
 
         if (deleted > 0) {
+          runCatching {
+            val hybridIndex = org.koin.core.context.GlobalContext.get().getOrNull<xyz.mpv.rex.database.repository.HybridMediaIndexRepository>()
+            hybridIndex?.removeEntries(deletedPaths)
+          }
           MediaLibraryEvents.notifyChanged()
         }
 
         Pair(deleted, failed)
       }
+
+    /**
+     * Removes stale hybrid-index entries after a successful rename.
+     *
+     * Renaming changes the physical MediaStore/filesystem location, but the persistent hybrid
+     * index is keyed by the old location. Purging the old entry before notifying observers keeps
+     * browser reloads from temporarily showing both the old and new names.
+     */
+    private suspend fun removeStaleIndexEntries(paths: List<String>) {
+      if (paths.isEmpty()) return
+      runCatching {
+        val hybridIndex =
+          org.koin.core.context.GlobalContext.get()
+            .getOrNull<xyz.mpv.rex.database.repository.HybridMediaIndexRepository>()
+        hybridIndex?.removeEntries(paths)
+      }.onFailure {
+        Log.w(TAG, "Failed to prune index after rename: ${it.message}")
+      }
+    }
 
     /**
      * Rename video using direct file operations (requires MANAGE_EXTERNAL_STORAGE on Android 11+)
@@ -380,6 +503,9 @@ object PermissionUtils {
             // Update history
             RecentlyPlayedOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
             PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
+
+            // Remove the stale pre-rename index entry before observers reload the browser.
+            removeStaleIndexEntries(listOf(oldFile.absolutePath, video.uri.toString()))
 
             // Notify that media library has changed
             MediaLibraryEvents.notifyChanged()
@@ -441,6 +567,9 @@ object PermissionUtils {
 
             RecentlyPlayedOps.onVideoRenamed(oldPath, newPath)
             PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+
+            // Remove the stale pre-rename index entry before observers reload the browser.
+            removeStaleIndexEntries(listOf(oldPath, video.uri.toString()))
             MediaLibraryEvents.notifyChanged()
 
             Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")

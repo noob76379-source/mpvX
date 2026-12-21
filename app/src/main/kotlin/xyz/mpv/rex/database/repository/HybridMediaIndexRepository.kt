@@ -20,6 +20,8 @@ import xyz.mpv.rex.domain.media.model.Video
 import xyz.mpv.rex.preferences.BrowserPreferences
 import xyz.mpv.rex.preferences.FoldersPreferences
 import xyz.mpv.rex.utils.media.MediaFormatter
+import xyz.mpv.rex.utils.storage.isPathExcluded
+import xyz.mpv.rex.utils.storage.MediaScanPolicy
 import xyz.mpv.rex.utils.storage.FileFilterUtils
 import xyz.mpv.rex.utils.storage.FileTypeUtils
 import xyz.mpv.rex.utils.storage.StorageVolumeUtils
@@ -38,6 +40,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
+import xyz.mpv.rex.repository.MediaFileRepository
+import xyz.mpv.rex.utils.media.MediaLibraryEvents
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -74,6 +79,21 @@ class HybridMediaIndexRepository(
 
   init {
     repositoryScope.launch {
+      browserPreferences.showHiddenFiles.changes().drop(1).collectLatest {
+        MediaFileRepository.clearCache()
+        MediaLibraryEvents.notifyChanged()
+        try {
+          ensureFresh(force = true, userInitiated = true)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.e(TAG, "Could not refresh hidden media", e)
+        } finally {
+          MediaLibraryEvents.notifyChanged()
+        }
+      }
+    }
+    repositoryScope.launch {
       foldersPreferences.blacklistedFolders.changes().drop(1).collect { blacklist ->
         purgeExcludedFolders(blacklist)
         ensureFresh(force = true, userInitiated = false)
@@ -84,11 +104,16 @@ class HybridMediaIndexRepository(
   suspend fun purgeExcludedFolders(excludedPaths: Set<String> = foldersPreferences.blacklistedFolders.get()) = withContext(Dispatchers.IO) {
     if (excludedPaths.isEmpty()) return@withContext
     Log.d(TAG, "Purging excluded folders from Room index: $excludedPaths")
-    excludedPaths.forEach { rawPath ->
-      val normalized = normalizePath(File(rawPath))
-      val escaped = normalized.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-      dao.deleteByPathPrefix(normalized, "$escaped/%")
-    }
+    val locations = dao.getAvailableMedia(includeNoMedia = true)
+      .filter { isPathExcluded(it.location, excludedPaths) || isPathExcluded(it.parentIdentity, excludedPaths) }
+      .map { it.location }
+    locations.chunked(400).forEach { dao.deleteByLocations(it) }
+  }
+
+  suspend fun removeEntries(paths: List<String>) = withContext(Dispatchers.IO) {
+    if (paths.isEmpty()) return@withContext
+    val normalized = paths.map { normalizePath(File(it)) }
+    dao.deleteByLocations((normalized + paths).distinct())
   }
 
   suspend fun ensureFresh(force: Boolean = false, userInitiated: Boolean = false) = withContext(Dispatchers.IO) {
@@ -235,6 +260,10 @@ class HybridMediaIndexRepository(
     }
   }
 
+  suspend fun getNoMediaCount(): Int = withContext(Dispatchers.IO) {
+    dao.getNoMediaCount()
+  }
+
   /**
    * Starts background worker to enrich items with PENDING metadata status using bounded concurrency.
    */
@@ -308,28 +337,64 @@ class HybridMediaIndexRepository(
   }
 
 
+  private suspend fun visibleMedia(includeNoMedia: Boolean): List<HybridMediaEntity> {
+    val blacklist = foldersPreferences.blacklistedFolders.get()
+    val showHidden = browserPreferences.showHiddenFiles.get()
+    return dao.getAvailableMedia(includeNoMedia).filter { item ->
+      !isPathExcluded(item.location, blacklist) &&
+        !isPathExcluded(item.parentIdentity, blacklist) &&
+        (showHidden || (!FileFilterUtils.isHiddenPath(item.location) &&
+          !FileFilterUtils.isHiddenPath(item.parentIdentity) && !item.displayName.startsWith(".")))
+    }
+  }
+
   suspend fun getFlatFolders(
     playbackStates: List<PlaybackStateEntity>,
     thresholdDays: Int,
     watchedThreshold: Int,
     includeNoMedia: Boolean = browserPreferences.includeNoMediaContent.get(),
   ): List<MediaFolder> = withContext(Dispatchers.IO) {
-    val items = dao.getAvailableMedia(includeNoMedia)
-    val stateByIdentity = playbackStates.associateBy { it.mediaTitle }
+    val items = visibleMedia(includeNoMedia)
+    val playbackIndex = xyz.mpv.rex.utils.media.PlaybackStateIndex.of(playbackStates)
     val thresholdMillis = thresholdDays * 24L * 60L * 60L * 1000L
     val now = System.currentTimeMillis()
 
     items.groupBy { it.parentIdentity }.map { (parent, media) ->
-      val counts = presentationCounts(media, stateByIdentity, watchedThreshold, thresholdMillis, now)
+      val counts = presentationCounts(media, playbackIndex, watchedThreshold, thresholdMillis, now)
+      var videoCount = 0
+      var audioCount = 0
+      var videoSize = 0L
+      var audioSize = 0L
+      var videoDuration = 0L
+      var audioDuration = 0L
+      var lastModified = 0L
+      for (item in media) {
+        if (item.dateModified > lastModified) {
+          lastModified = item.dateModified
+        }
+        if (item.isAudio) {
+          audioCount++
+          audioSize += item.size
+          audioDuration += item.duration
+        } else {
+          videoCount++
+          videoSize += item.size
+          videoDuration += item.duration
+        }
+      }
       MediaFolder(
         id = parent,
         name = media.first().parentDisplayName,
         path = parent,
-        videoCount = media.count { !it.isAudio },
-        audioCount = media.count { it.isAudio },
-        totalSize = media.sumOf { it.size },
-        totalDuration = media.sumOf { it.duration },
-        lastModified = media.maxOfOrNull { it.dateModified } ?: 0,
+        videoCount = videoCount,
+        audioCount = audioCount,
+        totalSize = videoSize + audioSize,
+        totalDuration = videoDuration + audioDuration,
+        videoSize = videoSize,
+        audioSize = audioSize,
+        videoDuration = videoDuration,
+        audioDuration = audioDuration,
+        lastModified = lastModified,
         hasSubfolders = false,
         isRecursive = false,
         newCount = counts.first,
@@ -346,13 +411,12 @@ class HybridMediaIndexRepository(
     includeNoMedia: Boolean = browserPreferences.includeNoMediaContent.get(),
   ): List<MediaFolder> = withContext(Dispatchers.IO) {
     val tree = buildFileTree(
-      dao.getAvailableMedia(includeNoMedia),
+      visibleMedia(includeNoMedia),
       playbackStates,
       thresholdDays,
       watchedThreshold,
     )
-    tree.values
-      .filter { File(it.path).parent == parentPath }
+    getEffectiveChildren(parentPath, tree)
       .map { it.toMediaFolder(recursive = true) }
       .sortedBy { it.name.lowercase() }
   }
@@ -365,7 +429,7 @@ class HybridMediaIndexRepository(
     includeNoMedia: Boolean = browserPreferences.includeNoMediaContent.get(),
   ): MediaFolder? = withContext(Dispatchers.IO) {
     buildFileTree(
-      dao.getAvailableMedia(includeNoMedia),
+      visibleMedia(includeNoMedia),
       playbackStates,
       thresholdDays,
       watchedThreshold,
@@ -376,12 +440,39 @@ class HybridMediaIndexRepository(
     parentIdentity: String,
     includeNoMedia: Boolean = browserPreferences.includeNoMediaContent.get(),
   ): List<Video> = withContext(Dispatchers.IO) {
-    dao.getAvailableMedia(includeNoMedia)
+    visibleMedia(includeNoMedia)
       .asSequence()
       .filter { it.parentIdentity == parentIdentity }
       .map { it.toVideo() }
       .sortedBy { it.displayName.lowercase() }
       .toList()
+  }
+
+  suspend fun getVideoByLocation(path: String): Video? = withContext(Dispatchers.IO) {
+    val normalized = path.removePrefix("file://")
+    (dao.getMediaByLocation(normalized) ?: dao.getMediaByLocation(path))?.toVideo()
+  }
+
+  suspend fun searchMedia(
+    query: String,
+    parentPath: String? = null,
+    includeNoMedia: Boolean = browserPreferences.includeNoMediaContent.get(),
+  ): List<Video> = withContext(Dispatchers.IO) {
+    if (query.isBlank()) return@withContext emptyList()
+    val entities = if (parentPath.isNullOrBlank()) {
+      dao.searchMedia(query, includeNoMedia)
+    } else {
+      val prefix = "$parentPath/%"
+      dao.searchMediaInPath(query, parentPath, prefix, includeNoMedia)
+    }
+    val blacklist = foldersPreferences.blacklistedFolders.get()
+    val showHidden = browserPreferences.showHiddenFiles.get()
+    entities.filter { item ->
+      !isPathExcluded(item.location, blacklist) &&
+        !isPathExcluded(item.parentIdentity, blacklist) &&
+        (showHidden || (!FileFilterUtils.isHiddenPath(item.location) &&
+          !FileFilterUtils.isHiddenPath(item.parentIdentity) && !item.displayName.startsWith(".")))
+    }.map { it.toVideo() }
   }
 
   suspend fun clear() {
@@ -452,8 +543,9 @@ class HybridMediaIndexRepository(
     }
 
     val includeNoMedia = browserPreferences.includeNoMediaContent.get()
+    val policy = MediaScanPolicy(includeNoMedia, browserPreferences.showHiddenFiles.get())
     val blacklist = foldersPreferences.blacklistedFolders.get()
-      .mapTo(mutableSetOf()) { normalizePath(File(it)) }
+      .toSet()
     val batch = mutableListOf<HybridMediaEntity>()
     var count = 0
 
@@ -468,7 +560,7 @@ class HybridMediaIndexRepository(
       currentCoroutineContext().ensureActive()
       if (depth > MAX_DEPTH) return
       val normalizedFolder = normalizePath(folder)
-      if (blacklist.any { normalizedFolder == it || normalizedFolder.startsWith("$it/") }) {
+      if (isPathExcluded(normalizedFolder, blacklist)) {
         Log.d(TAG, "Skipping excluded directory tree: $normalizedFolder")
         return
       }
@@ -479,12 +571,12 @@ class HybridMediaIndexRepository(
       for (entry in entries) {
         currentCoroutineContext().ensureActive()
         if (entry.isDirectory) {
-          if (!FileFilterUtils.shouldSkipFolderName(entry.name)) {
+          if (!FileFilterUtils.shouldSkipFolderName(entry.name, policy)) {
             walk(entry, noMedia, depth + 1)
           }
           continue
         }
-        if (!entry.isFile || FileFilterUtils.shouldSkipFile(entry)) continue
+        if (!entry.isFile || FileFilterUtils.shouldSkipFile(entry, policy)) continue
 
         val isVideo = FileTypeUtils.isVideoFile(entry)
         val isAudio = FileTypeUtils.isAudioFile(entry)
@@ -533,6 +625,7 @@ class HybridMediaIndexRepository(
     }
 
     val includeNoMedia = browserPreferences.includeNoMediaContent.get()
+    val policy = MediaScanPolicy(includeNoMedia, browserPreferences.showHiddenFiles.get())
     val blacklist = foldersPreferences.blacklistedFolders.get()
     val batch = mutableListOf<HybridMediaEntity>()
     var count = 0
@@ -548,11 +641,7 @@ class HybridMediaIndexRepository(
       currentCoroutineContext().ensureActive()
       if (depth > MAX_DEPTH) return
       val folderUriStr = folder.uri.toString()
-      if (blacklist.any { excluded ->
-          folderUriStr == excluded || folderUriStr.startsWith("$excluded/") ||
-          (excluded.startsWith("/") && Uri.decode(folderUriStr).contains(excluded))
-        }
-      ) {
+      if (isPathExcluded(folderUriStr, blacklist)) {
         Log.d(TAG, "Skipping excluded SAF directory tree: $folderUriStr")
         return
       }
@@ -566,12 +655,12 @@ class HybridMediaIndexRepository(
         currentCoroutineContext().ensureActive()
         val name = entry.name ?: continue
         if (entry.isDirectory) {
-          if (!FileFilterUtils.shouldSkipFolderName(name)) {
+          if (!FileFilterUtils.shouldSkipFolderName(name, policy)) {
             walk(entry, noMedia, depth + 1)
           }
           continue
         }
-        if (!entry.isFile || name.startsWith(".")) continue
+        if (!entry.isFile || (!policy.showHiddenFiles && name.startsWith("."))) continue
 
         val extension = name.substringAfterLast('.', "").lowercase()
         val mimeType = entry.type ?: FileTypeUtils.getMimeTypeFromExtension(extension)
@@ -615,7 +704,7 @@ class HybridMediaIndexRepository(
     alreadyScanned: Int,
   ): Int {
     val blacklist = foldersPreferences.blacklistedFolders.get()
-      .mapTo(mutableSetOf()) { normalizePath(File(it)) }
+      .toSet()
     val batch = mutableListOf<HybridMediaEntity>()
     var count = 0
 
@@ -662,7 +751,7 @@ class HybridMediaIndexRepository(
           val contentUri = Uri.withAppendedPath(uri, id.toString()).toString()
           val location = file?.let(::normalizePath) ?: contentUri
           val parent = file?.parentFile?.let(::normalizePath) ?: contentUri.substringBeforeLast('/')
-          if (blacklist.any { location == it || location.startsWith("$it/") || parent == it || parent.startsWith("$it/") }) {
+          if (isPathExcluded(location, blacklist) || isPathExcluded(parent, blacklist)) {
             Log.d(TAG, "Skipping excluded MediaStore item: $location")
             continue
           }
@@ -715,15 +804,22 @@ class HybridMediaIndexRepository(
 
   private fun presentationCounts(
     items: List<HybridMediaEntity>,
-    stateByIdentity: Map<String, PlaybackStateEntity>,
+    playbackIndex: xyz.mpv.rex.utils.media.PlaybackStateIndex,
     watchedThreshold: Int,
     thresholdMillis: Long,
     now: Long,
   ): Pair<Int, Int> {
+    val showAudioFiles = browserPreferences.showAudioFiles.get()
     var newCount = 0
     var unwatchedCount = 0
     items.forEach { item ->
-      val state = stateByIdentity[item.location]
+      if (!showAudioFiles && item.isAudio) return@forEach
+      val state = playbackIndex.forMedia(
+        size = item.size,
+        durationMs = item.duration,
+        path = item.location,
+        displayName = item.displayName,
+      )
       val watched = state?.hasBeenWatched == true ||
         (state != null && item.duration > 0 && state.timeRemaining >= 0 &&
           ((item.duration / 1000 - state.timeRemaining).toFloat() / (item.duration / 1000).coerceAtLeast(1)) >= watchedThreshold / 100f)
@@ -742,21 +838,54 @@ class HybridMediaIndexRepository(
     watchedThreshold: Int,
   ): MutableMap<String, FolderStats> {
     val fileItems = items.filter { it.location.startsWith("/") }
-    val stateByIdentity = playbackStates.associateBy { it.mediaTitle }
+    val playbackIndex = xyz.mpv.rex.utils.media.PlaybackStateIndex.of(playbackStates)
     val thresholdMillis = thresholdDays * 24L * 60L * 60L * 1000L
     val now = System.currentTimeMillis()
     val tree = mutableMapOf<String, FolderStats>()
 
     fileItems.groupBy { it.parentIdentity }.forEach { (path, directItems) ->
-      val counts = presentationCounts(directItems, stateByIdentity, watchedThreshold, thresholdMillis, now)
+      val counts = presentationCounts(directItems, playbackIndex, watchedThreshold, thresholdMillis, now)
+      var directVideos = 0
+      var directAudios = 0
+      var directVideoSize = 0L
+      var directAudioSize = 0L
+      var directVideoDuration = 0L
+      var directAudioDuration = 0L
+      var lastModified = 0L
+      for (item in directItems) {
+        if (item.dateModified > lastModified) {
+          lastModified = item.dateModified
+        }
+        if (item.isAudio) {
+          directAudios++
+          directAudioSize += item.size
+          directAudioDuration += item.duration
+        } else {
+          directVideos++
+          directVideoSize += item.size
+          directVideoDuration += item.duration
+        }
+      }
       tree[path] = FolderStats(
         path = path,
         name = File(path).name,
-        videoCount = directItems.count { !it.isAudio },
-        audioCount = directItems.count { it.isAudio },
-        totalSize = directItems.sumOf { it.size },
-        totalDuration = directItems.sumOf { it.duration },
-        lastModified = directItems.maxOfOrNull { it.dateModified } ?: 0,
+        directVideoCount = directVideos,
+        directAudioCount = directAudios,
+        directVideoSize = directVideoSize,
+        directAudioSize = directAudioSize,
+        directVideoDuration = directVideoDuration,
+        directAudioDuration = directAudioDuration,
+        directNewCount = counts.first,
+        directUnwatchedCount = counts.second,
+        videoCount = directVideos,
+        audioCount = directAudios,
+        videoSize = directVideoSize,
+        audioSize = directAudioSize,
+        videoDuration = directVideoDuration,
+        audioDuration = directAudioDuration,
+        totalSize = directVideoSize + directAudioSize,
+        totalDuration = directVideoDuration + directAudioDuration,
+        lastModified = lastModified,
         newCount = counts.first,
         unwatchedCount = counts.second,
       )
@@ -781,13 +910,72 @@ class HybridMediaIndexRepository(
       parent.hasSubfolders = true
       parent.videoCount += node.videoCount
       parent.audioCount += node.audioCount
+      parent.videoSize += node.videoSize
+      parent.audioSize += node.audioSize
+      parent.videoDuration += node.videoDuration
+      parent.audioDuration += node.audioDuration
       parent.totalSize += node.totalSize
       parent.totalDuration += node.totalDuration
       parent.lastModified = maxOf(parent.lastModified, node.lastModified)
       parent.newCount += node.newCount
       parent.unwatchedCount += node.unwatchedCount
     }
+
+    // SMART TREE FLATTENING:
+    // A folder should be hidden (flattened) if it has NO direct media AND only has one child folder with media.
+    // This brings nested folders forward in tree navigation.
+    val showAudioFiles = browserPreferences.showAudioFiles.get()
+    if (browserPreferences.flattenFolders.get()) {
+      val sortedForFlattening = tree.keys.sortedBy { it.length }
+      for (path in sortedForFlattening) {
+        val node = tree[path] ?: continue
+        val hasDirectMedia = if (showAudioFiles) {
+          node.directVideoCount > 0 || node.directAudioCount > 0
+        } else {
+          node.directVideoCount > 0
+        }
+        if (hasDirectMedia) continue
+
+        val childrenWithMedia = tree.values.filter {
+          val hasMedia = if (showAudioFiles) {
+            it.videoCount > 0 || it.audioCount > 0
+          } else {
+            it.videoCount > 0
+          }
+          File(it.path).parent == path && hasMedia
+        }
+
+        if (childrenWithMedia.size == 1) {
+          val isStorageRoot = StorageVolumeUtils.isStorageRoot(context, path)
+          if (!isStorageRoot) {
+            node.isFlattened = true
+          }
+        }
+      }
+    }
+
     return tree
+  }
+
+  private fun getEffectiveChildren(
+    parentPath: String,
+    allNodes: Map<String, FolderStats>,
+    visited: Set<String> = emptySet(),
+  ): List<FolderStats> {
+    val normalizedParent = normalizePath(File(parentPath))
+    val directChildren = allNodes.values.filter {
+      File(it.path).parent?.let { p -> normalizePath(File(p)) } == normalizedParent
+    }
+    val result = mutableListOf<FolderStats>()
+    for (child in directChildren) {
+      if (child.path in visited) continue
+      if (child.isFlattened) {
+        result.addAll(getEffectiveChildren(child.path, allNodes, visited + child.path))
+      } else {
+        result.add(child)
+      }
+    }
+    return result
   }
 
   private fun HybridMediaEntity.toVideo(): Video {
@@ -828,31 +1016,48 @@ class HybridMediaIndexRepository(
     val authorized: Boolean = true,
   )
 
-  private data class FolderStats(
+  internal data class FolderStats(
     val path: String,
     val name: String,
+    val directVideoCount: Int = 0,
+    val directAudioCount: Int = 0,
+    val directVideoSize: Long = 0,
+    val directAudioSize: Long = 0,
+    val directVideoDuration: Long = 0,
+    val directAudioDuration: Long = 0,
+    val directNewCount: Int = 0,
+    val directUnwatchedCount: Int = 0,
     var videoCount: Int = 0,
     var audioCount: Int = 0,
+    var videoSize: Long = 0,
+    var audioSize: Long = 0,
+    var videoDuration: Long = 0,
+    var audioDuration: Long = 0,
     var totalSize: Long = 0,
     var totalDuration: Long = 0,
     var lastModified: Long = 0,
     var hasSubfolders: Boolean = false,
     var newCount: Int = 0,
     var unwatchedCount: Int = 0,
+    var isFlattened: Boolean = false,
   ) {
     fun toMediaFolder(recursive: Boolean) = MediaFolder(
       id = path,
       name = name,
       path = path,
-      videoCount = videoCount,
-      audioCount = audioCount,
-      totalSize = totalSize,
-      totalDuration = totalDuration,
+      videoCount = if (recursive) videoCount else directVideoCount,
+      audioCount = if (recursive) audioCount else directAudioCount,
+      totalSize = if (recursive) totalSize else (directVideoSize + directAudioSize),
+      totalDuration = if (recursive) totalDuration else (directVideoDuration + directAudioDuration),
+      videoSize = if (recursive) videoSize else directVideoSize,
+      audioSize = if (recursive) audioSize else directAudioSize,
+      videoDuration = if (recursive) videoDuration else directVideoDuration,
+      audioDuration = if (recursive) audioDuration else directAudioDuration,
       lastModified = lastModified,
       hasSubfolders = hasSubfolders,
       isRecursive = recursive,
-      newCount = newCount,
-      unwatchedVideoCount = unwatchedCount,
+      newCount = if (recursive) newCount else directNewCount,
+      unwatchedVideoCount = if (recursive) unwatchedCount else directUnwatchedCount,
     )
   }
 

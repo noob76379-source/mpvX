@@ -13,9 +13,9 @@ import xyz.mpv.rex.preferences.DecoderPreferences
 import xyz.mpv.rex.preferences.PlayerPreferences
 import xyz.mpv.rex.preferences.SubtitlesPreferences
 import xyz.mpv.rex.domain.anime4k.Anime4KManager
-import xyz.mpv.rex.utils.media.SystemCjkFontResolver
 import xyz.mpv.rex.ui.player.PlayerActivity.Companion.TAG
 import xyz.mpv.rex.ui.player.controls.components.panels.toColorHexString
+import xyz.mpv.rex.utils.media.SystemCjkFontResolver
 import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.KeyMapping
 import `is`.xyz.mpv.MPVLib
@@ -35,7 +35,54 @@ class MPVView(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
   private val anime4kManager: Anime4KManager by inject()
 
+  // PRELOAD-RESUME-STATE-V1
+  private data class PendingOptionedLoad(
+    val filePath: String,
+    val loadOptions: String,
+    val beforeLoad: (issueLoad: () -> Unit) -> Boolean,
+    val onLoadFailure: (Throwable) -> Unit,
+  )
+
+  private val pendingOptionedLoadLock = Any()
+  private var pendingOptionedLoad: PendingOptionedLoad? = null
+
   var isExiting = false
+  var preferLowLatencyAudio = true
+
+  /**
+   * Loads with per-file options while preserving BaseMPVView's deferred-first-load behavior.
+   * When the SurfaceView is not ready, the newest requested item is retained and flushed by
+   * [surfaceCreated] — but a backgrounded player never creates a surface again, so a deferred
+   * request is only kept when [deferWhenSurfaceMissing] allows it.
+   *
+   * @param deferWhenSurfaceMissing `false` runs the load immediately even without a surface, so
+   *   the new file plays into the existing (hidden) output and simply stays unrendered until the
+   *   player comes back. Without this, a Next/Previous issued from the mini player was parked
+   *   forever and playback kept running on the outgoing file.
+   */
+  fun playFileWithOptions(
+    filePath: String,
+    loadOptions: String,
+    beforeLoad: (issueLoad: () -> Unit) -> Boolean,
+    onLoadFailure: (Throwable) -> Unit,
+    deferWhenSurfaceMissing: Boolean = true,
+  ) {
+    val pending = PendingOptionedLoad(filePath, loadOptions, beforeLoad, onLoadFailure)
+    val loadNow = synchronized(pendingOptionedLoadLock) {
+      val executeNow = OptionedLoadGate.shouldLoadImmediately(holder.surface.isValid, deferWhenSurfaceMissing)
+      pendingOptionedLoad = if (executeNow) null else pending
+      executeNow
+    }
+    if (loadNow) executeOptionedLoad(pending)
+  }
+
+  private fun executeOptionedLoad(load: PendingOptionedLoad) {
+    runCatching {
+      load.beforeLoad {
+        MPVLib.command("loadfile", load.filePath, "replace", "-1", load.loadOptions)
+      }
+    }.onFailure(load.onLoadFailure)
+  }
 
   /**
    * When the activity handles rotation itself (see `configChanges` in the manifest) the
@@ -48,7 +95,7 @@ class MPVView(
    */
   override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
     super.surfaceChanged(holder, format, width, height)
-    if (isExiting) return
+    if (isExiting || !MPVLifecycleLock.isNativeInitialized || MPVLifecycleLock.isTearingDown.value) return
     // Only needed while paused; during playback the next frame repaints at the new size.
     val paused = runCatching { MPVLib.getPropertyBoolean("pause") }.getOrNull() == true
     if (paused) {
@@ -132,7 +179,7 @@ class MPVView(
     // mediacodec-copy (HW) is omitted as it often causes Surface-related crashes on certain devices
     MPVLib.setOptionString(
       "hwdec",
-      if (decoderPreferences.tryHWDecoding.get()) "mediacodec,mediacodec-copy,no" else "no",
+      if (decoderPreferences.tryHWDecoding.get()) "mediacodec,no" else "no",
     )
     MPVLib.setOptionString("hwdec-codecs", "all")
 
@@ -144,6 +191,9 @@ class MPVView(
 
     MPVLib.setPropertyBoolean("keep-open", true)
     MPVLib.setPropertyBoolean("input-default-bindings", true)
+    if (!playerPreferences.autoplayOnOpen.get()) {
+      MPVLib.setPropertyBoolean("pause", true)
+    }
 
     MPVLib.setOptionString("tls-verify", "yes")
     MPVLib.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
@@ -185,13 +235,23 @@ class MPVView(
     // Re-enable the GPU VO the headless controller disabled; surfaceCreated() will attach the
     // surface and flip force-window on.
     setVo(if (decoderPreferences.gpuNext.get()) "gpu-next" else "gpu")
+    runCatching {
+      MPVLib.setPropertyString(
+        "audiotrack-performance-mode",
+        if (preferLowLatencyAudio) "low-latency" else "none",
+      )
+    }
     holder.addCallback(this)
     observeProperties()
   }
 
   override fun surfaceCreated(holder: SurfaceHolder) {
     super.surfaceCreated(holder)
-    if (!MPVLifecycleLock.isNativeInitialized) return
+    if (!MPVLifecycleLock.isNativeInitialized || MPVLifecycleLock.isTearingDown.value || isExiting) return
+    val pendingLoad = synchronized(pendingOptionedLoadLock) {
+      pendingOptionedLoad.also { pendingOptionedLoad = null }
+    }
+    pendingLoad?.let(::executeOptionedLoad)
 
     // Audio may have been loaded while vo=null with no video track selected. Unlike vid=auto,
     // selecting the attached-picture track by ID reliably starts its single-frame decoder.
@@ -277,6 +337,11 @@ class MPVView(
   // on hits — so without an entry here the property is never re-registered on
   // fresh native handles created after the previous one was destroyed while the
   // JVM stayed alive (e.g. via MediaPlaybackService).
+  //
+  // A property read through two different helpers (`propInt` *and* `propDouble`) needs one entry
+  // per format: each helper owns its own cache and registers its own observer, and libmpv keeps
+  // one observer per (name, format) pair. Hence a list of pairs rather than a map, so `time-pos`
+  // can legitimately appear twice.
   private val observedProps =
     listOf(
       "pause" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
@@ -287,14 +352,18 @@ class MPVView(
       "video-params/w" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
-      // Integer position and fractional position are consumed by separate mpv-lib caches.
+      // Integer seconds, consumed by `propInt["time-pos"]`.
       "time-pos" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+      // Fractional seconds, consumed by `propDouble["time-pos"]` (seek bar, bookmark position and
+      // chapter/bookmark highlighting). Must stay a separate entry, see the note above.
       "time-pos" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "duration" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "volume-max" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "track-list" to MPVLib.MpvFormat.MPV_FORMAT_NODE,
       "chapter-list" to MPVLib.MpvFormat.MPV_FORMAT_NODE,
       "speed" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      "aid" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
+      xyz.mpv.rex.ui.player.managers.AudioFilterLabels.SKIP_SILENCE_METADATA_PROPERTY to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "chapter" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "volume" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "hwdec-current" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
@@ -331,6 +400,12 @@ class MPVView(
     )
 
   private fun setupAudioOptions() {
+    // Use low-latency AudioTrack for foreground video so libmpv's software AO queue trim
+    // makes speed changes immediate, while keeping deep-buffer mode for headless audio.
+    MPVLib.setOptionString(
+      "audiotrack-performance-mode",
+      if (preferLowLatencyAudio) "low-latency" else "none",
+    )
     // Disable MPV's automatic audio selection
     // App will handle track selection manually via TrackSelector to respect user choices
     MPVLib.setOptionString("alang", "")
@@ -338,9 +413,9 @@ class MPVView(
     MPVLib.setOptionString("audio-pitch-correction", audioPreferences.audioPitchCorrection.get().toString())
     MPVLib.setOptionString("volume-max", (audioPreferences.volumeBoostCap.get() + 100).toString())
     
-    // Volume normalization using dynamic audio normalization filter
+    // Volume normalization using labeled dynamic audio normalization filter (never overwrite global "af")
     if (audioPreferences.volumeNormalization.get()) {
-      MPVLib.setOptionString("af", "dynaudnorm")
+      MPVLib.setOptionString("af-append", xyz.mpv.rex.ui.player.managers.AudioFilterLabels.DYNAUDNORM_FILTER_SPEC)
     }
   }
 
@@ -364,21 +439,24 @@ class MPVView(
     MPVLib.setOptionString("secondary-sub-delay", subDelay)
     MPVLib.setOptionString("secondary-sub-speed", subSpeed)
 
-    val preferredFont = subtitlesPreferences.font.get()
-    if (preferredFont.isNotBlank()) {
-      MPVLib.setOptionString("sub-font", preferredFont)
-      MPVLib.setOptionString("secondary-sub-font", preferredFont)
+    val effectiveFont = SystemCjkFontResolver.resolveEffectiveSubtitleFont(
+      context,
+      subtitlesPreferences.font.get(),
+    )
+    if (effectiveFont.isNotBlank()) {
+      MPVLib.setOptionString("sub-font", effectiveFont)
+      MPVLib.setOptionString("secondary-sub-font", effectiveFont)
     }
     // If blank, MPV uses its default font
 
     if (subtitlesPreferences.overrideAssSubs.get()) {
       MPVLib.setOptionString("sub-ass-override", "force")
       MPVLib.setOptionString("sub-ass-justify", "yes")
-      MPVLib.setOptionString("secondary-sub-ass-override", "force")
     } else {
       MPVLib.setOptionString("sub-ass-override", "no")
-      MPVLib.setOptionString("secondary-sub-ass-override", "no")
     }
+    // Force secondary subtitle override so secondary-sub-pos anchors it cleanly at the top without overlapping primary
+    MPVLib.setOptionString("secondary-sub-ass-override", "force")
 
     // Typography and styling for both primary and secondary
     val fontSize = subtitlesPreferences.fontSize.get().toString()
@@ -393,6 +471,8 @@ class MPVView(
     val shadowOffset = subtitlesPreferences.shadowOffset.get().toString()
     val subPos = subtitlesPreferences.subPos.get().toString()
     val subScale = subtitlesPreferences.subScale.get().toString()
+    val secondarySubPos = subtitlesPreferences.secondarySubPos.get().toString()
+    val secondarySubScale = subtitlesPreferences.secondarySubScale.get().toString()
 
     MPVLib.setOptionString("sub-font-size", fontSize)
     MPVLib.setOptionString("sub-bold", bold)
@@ -417,15 +497,22 @@ class MPVView(
     MPVLib.setOptionString("secondary-sub-border-size", borderSize)
     MPVLib.setOptionString("secondary-sub-border-style", borderStyle)
     MPVLib.setOptionString("secondary-sub-shadow-offset", shadowOffset)
-    MPVLib.setOptionString("secondary-sub-scale", subScale)
-    // Position secondary subtitle at top (10) instead of bottom to avoid overlap with primary
-    MPVLib.setOptionString("secondary-sub-pos", "10")
+    MPVLib.setOptionString("secondary-sub-scale", secondarySubScale)
+    // Position secondary subtitle at top (default 10) instead of bottom to avoid overlap with primary
+    MPVLib.setOptionString("secondary-sub-pos", secondarySubPos)
 
     val scaleByWindow = if (subtitlesPreferences.scaleByWindow.get()) "yes" else "no"
     MPVLib.setOptionString("sub-scale-by-window", scaleByWindow)
     MPVLib.setOptionString("sub-use-margins", scaleByWindow)
     MPVLib.setOptionString("secondary-sub-scale-by-window", scaleByWindow)
     MPVLib.setOptionString("secondary-sub-use-margins", scaleByWindow)
+
+    val forceLtr = if (subtitlesPreferences.forceLtr.get()) "yes" else "no"
+    MPVLib.setOptionString("sub-vsfilter-bidi-compat", forceLtr)
+
+    val subEncoding = subtitlesPreferences.subtitleEncoding.get()
+    val codepage = if (subEncoding.isBlank() || subEncoding.equals("auto", ignoreCase = true)) "auto" else subEncoding
+    MPVLib.setOptionString("sub-codepage", codepage)
   }
 
 

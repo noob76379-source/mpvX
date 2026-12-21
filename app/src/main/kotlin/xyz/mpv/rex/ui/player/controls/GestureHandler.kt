@@ -1,5 +1,6 @@
 package xyz.mpv.rex.ui.player.controls
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.indication
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,18 +37,22 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,14 +63,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import `is`.xyz.mpv.MPVLib
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.ControlStyle
+import xyz.mpv.rex.preferences.ControlSurfaceColors
+import xyz.mpv.rex.preferences.LocalControlStyle
+import xyz.mpv.rex.preferences.controlBorderWidth
+import xyz.mpv.rex.preferences.surfaceColors
 import xyz.mpv.rex.preferences.AudioPreferences
 import xyz.mpv.rex.preferences.GesturePreferences
 import xyz.mpv.rex.preferences.PlayerPreferences
@@ -74,8 +90,10 @@ import xyz.mpv.rex.presentation.components.LeftSideOvalShape
 import xyz.mpv.rex.presentation.components.RightSideOvalShape
 import xyz.mpv.rex.ui.player.Panels
 import xyz.mpv.rex.ui.player.PlayerUpdates
+import xyz.mpv.rex.ui.player.LongPressSpeedMemoryMode
 import xyz.mpv.rex.ui.player.PlayerViewModel
 import xyz.mpv.rex.ui.player.PlayerTutorialManager
+import xyz.mpv.rex.ui.player.Sheets
 import xyz.mpv.rex.ui.player.SingleActionGesture
 import xyz.mpv.rex.ui.theme.playerRippleConfiguration
 import kotlinx.coroutines.delay
@@ -83,9 +101,23 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sqrt
+
+/**
+ * How long a still touch must be held before it becomes a long press. Shared by the long-press job
+ * and the tap engine's lift check so the two can never disagree about what counts as a tap.
+ */
+private const val LongPressDelayMs = 500L
+
+/**
+ * How long the pinch recognizer waits after the finger count stops growing before it commits to a
+ * pinch. Four fingers are delivered one at a time, so this is the window in which a second finger is
+ * still allowed to turn into a third and fourth.
+ */
+private const val FingerSettleMs = 40L
 
 @Suppress("CyclomaticComplexMethod", "MultipleEmitters")
 @Composable
@@ -97,6 +129,7 @@ fun GestureHandler(
   val playerPreferences = koinInject<PlayerPreferences>()
   val audioPreferences = koinInject<AudioPreferences>()
   val gesturePreferences = koinInject<GesturePreferences>()
+  val fourFingerTapEnabled by gesturePreferences.fourFingerTapOpensMoreSheet.collectAsState()
   val subtitlesPreferences = koinInject<SubtitlesPreferences>()
   val playerTutorialManager = koinInject<PlayerTutorialManager>()
   val panelShown by viewModel.panelShown.collectAsState()
@@ -105,14 +138,21 @@ fun GestureHandler(
   val duration by MPVLib.propInt["duration"].collectAsState()
   val preciseDuration by viewModel.preciseDuration.collectAsState()
   val position by MPVLib.propInt["time-pos"].collectAsState()
-  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
   val controlsShown by viewModel.controlsShown.collectAsState()
+  val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+  val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
   val areControlsLocked by viewModel.areControlsLocked.collectAsState()
+  val isEditingLayout by viewModel.isEditingLayout.collectAsState()
+  // While the layout editor is open the gesture layer must stay inert, otherwise a tap meant to
+  // select a control would also play/pause or toggle the controls.
+  val gesturesBlocked by remember { derivedStateOf { areControlsLocked || isEditingLayout } }
+  val sheetShown by viewModel.sheetShown.collectAsState()
   val seekAmount by viewModel.doubleTapSeekAmount.collectAsState()
   val isSeekingForwards by viewModel.isSeekingForwards.collectAsState()
   val useSingleTapForCenter by gesturePreferences.useSingleTapForCenter.collectAsState()
   val useSingleTapForLeftRight by gesturePreferences.useSingleTapForLeftRight.collectAsState()
   val reverseDoubleTap by gesturePreferences.reverseDoubleTap.collectAsState()
+  val instantControlsToggle by gesturePreferences.instantControlsToggle.collectAsState()
   val doubleTapSeekAreaWidth by gesturePreferences.doubleTapSeekAreaWidth.collectAsState()
   var isDoubleTapSeeking by remember { mutableStateOf(false) }
   var longPressStartTime by remember { mutableStateOf(0L) }
@@ -125,6 +165,8 @@ fun GestureHandler(
     viewModel.hideSeekBar()
   }
   val multipleSpeedGesture by playerPreferences.holdForMultipleSpeed.collectAsState()
+  val longPressSpeedMemoryMode by playerPreferences.longPressSpeedMemoryMode.collectAsState()
+  val mediaIdentifier by viewModel.mediaIdentifier.collectAsState()
   val showDynamicSpeedOverlay by playerPreferences.showDynamicSpeedOverlay.collectAsState()
   val brightnessGesture by playerPreferences.brightnessGesture.collectAsState()
   val volumeGesture by playerPreferences.volumeGesture.collectAsState()
@@ -135,6 +177,7 @@ fun GestureHandler(
   val horizontalSwipeToSeek by playerPreferences.horizontalSwipeToSeek.collectAsState()
   val swipeToSubtitleSeek by playerPreferences.swipeToSubtitleSeek.collectAsState()
   val moveSubtitleByDragging by playerPreferences.moveSubtitleByDragging.collectAsState()
+  val pinchToResizeSubtitle by playerPreferences.pinchToResizeSubtitle.collectAsState()
   val horizontalSwipeSensitivity by playerPreferences.horizontalSwipeSensitivity.collectAsState()
   var isLongPressing by remember { mutableStateOf(false) }
   var isDynamicSpeedControlActive by remember { mutableStateOf(false) }
@@ -142,7 +185,6 @@ fun GestureHandler(
   var dynamicSpeedStartValue by remember { mutableStateOf(2f) }
   var lastAppliedSpeed by remember { mutableStateOf(2f) }
   var hasSwipedEnough by remember { mutableStateOf(false) }
-  var longPressTriggeredDuringTouch by remember { mutableStateOf(false) }
   var isVerticalGestureActive by remember { mutableStateOf(false) }
   var hasIncrementedSpeedLockHint by remember { mutableStateOf(false) }
   val currentVolume by viewModel.currentVolume.collectAsState()
@@ -152,65 +194,151 @@ fun GestureHandler(
   val haptics = LocalHapticFeedback.current
   val coroutineScope = rememberCoroutineScope()
 
-  // Isolated double-tap state tracking
-  var tapCount by remember { mutableStateOf(0) }
-  var lastTapTime by remember { mutableStateOf(0L) }
-  var lastTapPosition by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-  var lastTapRegion by remember { mutableStateOf<String?>(null) }
-  var pendingSingleTapRegion by remember { mutableStateOf<String?>(null) }
-  var pendingSingleTapPosition by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-  var pendingTapInExclusionZone by remember { mutableStateOf(false) }
-  val doubleTapTimeout = 250L
-  val multiTapContinueWindow = 650L
+  // Subtitle touches (drag to reposition / pinch to resize / "grabbed" marker) are owned by ONE
+  // recognizer, see SubtitleTouch.kt. A touch that starts on a subtitle belongs to it until the last
+  // finger is lifted; every other recognizer below checks the gate and steps aside for that touch.
+  val subtitleGate = remember { SubtitleTouchGate() }
+  val subtitleHighlight = remember { SubtitleGrabHighlight(subtitlesPreferences) }
+  DisposableEffect(subtitleHighlight) {
+    onDispose { subtitleHighlight.release() }
+  }
+  val subtitleUi = remember(viewModel, haptics, playerTutorialManager) {
+    object : SubtitleTouchUi {
+      override fun showText(text: String) {
+        viewModel.playerUpdate.update { PlayerUpdates.ShowText(text) }
+      }
 
-  // Multi-tap seeking state
-  var lastSeekRegion by remember { mutableStateOf<String?>(null) }
-  var lastSeekTime by remember { mutableStateOf<Long?>(null) }
+      override fun clearText() {
+        viewModel.playerUpdate.update { PlayerUpdates.None }
+      }
 
-  // Auto-reset tap count on timeout and execute single tap if no double tap detected
-  LaunchedEffect(tapCount, longPressTriggeredDuringTouch) {
-    if (tapCount == 1) {
-      delay(doubleTapTimeout)
-      // Timeout occurred, execute single tap action only if not double-tap seeking and not triggered by long press
-      if (tapCount == 1 && pendingSingleTapRegion != null && !isDoubleTapSeeking && !longPressTriggeredDuringTouch) {
-        val region = pendingSingleTapRegion!!
-        
-        var handled = false
-        if (areControlsLocked) {
-             viewModel.showControls()
-             handled = true
-        } else if (!pendingTapInExclusionZone) {
-            if (region == "center" && useSingleTapForCenter) {
-              viewModel.handleCenterSingleTap()
-              handled = true
-            } else if (region == "left" && useSingleTapForLeftRight) {
-              viewModel.handleLeftSingleTap()
-              handled = true
-            } else if (region == "right" && useSingleTapForLeftRight) {
-              viewModel.handleRightSingleTap()
-              handled = true
+      override fun onDragCompleted() {
+        playerTutorialManager.markSubtitleDragCompleted()
+      }
+
+      override fun hapticDragStart() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+      }
+
+      override fun hapticPinchStart() {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      }
+    }
+  }
+
+  // Pointer-input coroutines live as long as the pointerInput block, which is keyed on a handful of
+  // values only. Read the live visibility through rememberUpdatedState so a long-lived lambda can't
+  // act on a stale snapshot.
+  val currentControlsShown by rememberUpdatedState(controlsShown)
+  val currentAreSlidersShown by rememberUpdatedState(isVolumeSliderShown || isBrightnessSliderShown)
+  val currentAreControlsLocked by rememberUpdatedState(gesturesBlocked)
+  val currentPanelShown by rememberUpdatedState(panelShown)
+  val currentSheetShown by rememberUpdatedState(sheetShown)
+  val currentUseSingleTapForCenter by rememberUpdatedState(useSingleTapForCenter)
+  val currentUseSingleTapForLeftRight by rememberUpdatedState(useSingleTapForLeftRight)
+  val currentReverseDoubleTap by rememberUpdatedState(reverseDoubleTap)
+  val currentSeekAreaPercent by rememberUpdatedState(doubleTapSeekAreaWidth)
+  val currentInstantControlsToggle by rememberUpdatedState(instantControlsToggle)
+
+  /**
+   * The tap viewport, measured by [androidx.compose.ui.layout.onSizeChanged] rather than read once
+   * inside the `pointerInput` block. Rotating with `configChanges="orientation|screenSize"` does not
+   * restart that block (none of its keys change), so a one-shot capture kept the pre-rotation width
+   * and every left/centre/right boundary was computed against the wrong screen width. Measuring on
+   * layout keeps the value correct across rotation without restarting the gesture recognizers.
+   */
+  var tapViewportSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+
+  // Live player state for the tap engine, read at call time. The pointerInput coroutines started
+  // long ago with captured lambdas, but these delegates and the lambda body are recreated on each
+  // recomposition, so a deferred toggle always sees the chrome as it is when it fires.
+  val tapEnvNow = {
+    TapEnv(
+      // While a volume/brightness slider is up every button (seekbar included) is hidden, so for
+      // tap purposes the chrome counts as not shown even when controlsShown is still true: a tap
+      // then means "bring the UI back" (showControls dismisses the slider) instead of toggling
+      // the already-invisible chrome off.
+      chromeShown = currentControlsShown && !currentAreSlidersShown,
+      locked = currentAreControlsLocked,
+      panelOrSheetOpen = currentPanelShown != Panels.None || currentSheetShown != Sheets.None,
+    )
+  }
+
+  // The double-tap / chrome decision lives in a pure state machine so it can be tested on a plain
+  // JVM (see TapChromeEngineTest). This host only turns its effects into ViewModel calls.
+  val tapChromeEngine = remember(viewModel) {
+    TapChromeEngine(
+      listener = object : TapChromeListener {
+        override fun onShowChrome() = viewModel.showControls()
+
+        override fun onHideChrome() = viewModel.hideControls()
+
+        override fun onAction(region: TapRegion, isSingleTap: Boolean) {
+          // A tap action (instant single tap / double-tap seek) takes over the screen, so a
+          // lingering volume/brightness slider gives way to it instead of floating over it.
+          viewModel.hideSliders()
+          val action = when (region) {
+            TapRegion.Left -> gesturePreferences.leftSingleActionGesture.get()
+            TapRegion.Right -> gesturePreferences.rightSingleActionGesture.get()
+            TapRegion.Center -> gesturePreferences.centerSingleActionGesture.get()
+          }
+          if (isSingleTap) {
+            when (region) {
+              TapRegion.Left -> viewModel.handleLeftSingleTap()
+              TapRegion.Right -> viewModel.handleRightSingleTap()
+              TapRegion.Center -> viewModel.handleCenterSingleTap()
             }
+            return
+          }
+          if (action == SingleActionGesture.Seek) {
+            isDoubleTapSeeking = true
+            // Reset the accumulated amount only when the direction flips, so multi-tap adds up.
+            if ((region == TapRegion.Right) != isSeekingForwards) viewModel.updateSeekAmount(0)
+          }
+          when (region) {
+            TapRegion.Left -> viewModel.handleLeftDoubleTap()
+            TapRegion.Right -> viewModel.handleRightDoubleTap()
+            TapRegion.Center -> viewModel.handleCenterDoubleTap()
+          }
         }
+      },
+      config = {
+        TapConfig(
+          width = tapViewportSize.width,
+          height = tapViewportSize.height,
+          seekAreaPercent = currentSeekAreaPercent.toFloat(),
+          reverse = currentReverseDoubleTap,
+          instantCenter = currentUseSingleTapForCenter,
+          instantSides = currentUseSingleTapForLeftRight,
+          seekLeft = gesturePreferences.leftSingleActionGesture.get() == SingleActionGesture.Seek,
+          seekRight = gesturePreferences.rightSingleActionGesture.get() == SingleActionGesture.Seek,
+          doubleTapMs = android.view.ViewConfiguration.getDoubleTapTimeout().toLong(),
+          deferToggle = !currentInstantControlsToggle,
+        )
+      },
+    )
+  }
 
-        if (!handled) {
-          if (panelShown != Panels.None && !allowGesturesInPanels) {
-            viewModel.panelShown.update { Panels.None }
-          }
-          if (controlsShown) {
-            viewModel.hideControls()
-          } else {
-            viewModel.showControls()
-          }
-        }
-        pendingSingleTapRegion = null
-        pendingSingleTapPosition = null
-      }
-      tapCount = 0
-      lastTapRegion = null
-      if (!isDoubleTapSeeking) {
-        isDoubleTapSeeking = false
-        viewModel.updateSeekAmount(0)
-      }
+  // Expire the double-tap window even when no finger touches again; the engine has no timers.
+  // Monotonic: a wall-clock jump would otherwise corrupt every window comparison.
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(50)
+      tapChromeEngine.tick(SystemClock.uptimeMillis(), tapEnvNow())
+    }
+  }
+
+  // Deferred controls (instant controls off) do not poll: the engine names its next deadline and
+  // we sleep exactly that long. Down and up are dispatched on the main thread, so a second tap is
+  // always handled before a deadline that is still in its future.
+  val tapDeadline: Long? = if (instantControlsToggle) null else tapChromeEngine.nextDeadline()
+  if (!instantControlsToggle) {
+    LaunchedEffect(tapDeadline) {
+      val deadline = tapDeadline ?: return@LaunchedEffect
+      delay((deadline - SystemClock.uptimeMillis()).coerceAtLeast(0))
+      tapChromeEngine.tick(SystemClock.uptimeMillis(), tapEnvNow())
+      // The tick toggles the chrome, so this recomposes and restarts the effect with the next
+      // deadline: null after a flush, or a fresh one if another toggle was queued meanwhile.
     }
   }
 
@@ -225,185 +353,154 @@ fun GestureHandler(
   Box(
     modifier = modifier
       .fillMaxSize()
+      // Four-finger tap → More sheet.
+      //
+      // This has to claim the gesture from the very first down, not just once the fourth finger
+      // arrives. Pointer handlers are nested by modifier order and the inner ones (the pinch-to-zoom
+      // recognizer) see Main-pass events before this one does; by the time a fourth finger is down,
+      // the pinch has already started zooming on the two-finger frame and consumed the events. So
+      // while the gesture is still a possible four-finger tap, every event is consumed here.
+      .pointerInput(fourFingerTapEnabled) {
+        if (!fourFingerTapEnabled) return@pointerInput
+        awaitEachGesture {
+          var fired = false
+          var abandoned = false
+          val slop = viewConfiguration.touchSlop
+          // Each finger's own start position, recorded the first time that pointer is seen. Fingers
+          // arrive one at a time, so this must grow with each new pointer id; a map seeded only from
+          // the first event would never track fingers 2-4 and would mistake a four-finger drag for a
+          // four-finger tap.
+          val startPositions =
+            mutableMapOf<androidx.compose.ui.input.pointer.PointerId, androidx.compose.ui.geometry.Offset>()
+
+          while (true) {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.filter { it.pressed }
+            val alreadyOpen = currentPanelShown != Panels.None || currentSheetShown != Sheets.None
+            val blocked = currentAreControlsLocked
+
+            // Learn where every finger landed. New ids are recorded; ids already known keep their
+            // original anchor so distance is measured per finger, not per event.
+            pressed.forEach { change -> startPositions.getOrPut(change.id) { change.position } }
+
+            if (!fired && !abandoned) {
+              // A tap means *every* finger stayed put. One moving finger is enough to disqualify it,
+              // so this checks all currently-pressed pointers, not just the first one.
+              val anyMoved =
+                pressed.any { change ->
+                  val start = startPositions[change.id] ?: change.position
+                  hypot(change.position.x - start.x, change.position.y - start.y) > slop
+                }
+
+              if (anyMoved || alreadyOpen || blocked) {
+                // A drag, an open sheet or locked controls: hand the rest of this touch back and
+                // stop consuming so the normal gestures behave exactly as before.
+                abandoned = true
+              } else if (pressed.size >= 4) {
+                fired = true
+                // Haptic only when the sheet really opened; a no-op (e.g. it just closed in the same
+                // frame) should not buzz as if something happened.
+                if (viewModel.openMoreSheetByGesture()) {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+              }
+            }
+
+            // Only take ownership while this could still be a four-finger tap. A plain two-finger
+            // touch has to stay consumable by the pinch recognizer below, otherwise pinch-to-zoom
+            // would stop working. Once abandoned, events are never consumed again for this touch.
+            if (!fired && !abandoned && pressed.size >= 3) pressed.forEach { it.consume() }
+
+            if (event.changes.none { it.pressed }) break
+          }
+        }
+      }
+      // The subtitle recognizer must sit BEFORE the padding below. The hit
+      // boxes are estimated against mpv's full-window height; behind the padding the touch
+      // coordinates (and the height) were 16.dp off, which shifted every estimated box.
+      .subtitleTouchOwner(
+        gate = subtitleGate,
+        enabled = !gesturesBlocked && (panelShown == Panels.None || allowGesturesInPanels),
+        dragEnabled = moveSubtitleByDragging,
+        pinchEnabled = pinchToResizeSubtitle,
+        prefs = subtitlesPreferences,
+        highlight = subtitleHighlight,
+        ui = subtitleUi,
+      )
       .padding(horizontal = 16.dp, vertical = 16.dp)
-      .pointerInput(areControlsLocked, doubleTapSeekAreaWidth, reverseDoubleTap) {
-        // Isolated double-tap detection that doesn't interfere with other gestures
-        if (isVerticalGestureActive) return@pointerInput
+      // Measured after the padding so it matches the coordinate space of the tap `x` values below.
+      .onSizeChanged { tapViewportSize = it.toSize() }
+      .pointerInput(gesturesBlocked, doubleTapSeekAreaWidth, reverseDoubleTap) {
+        // Isolated double-tap detection that doesn't interfere with other gestures. The live value
+        // is read here rather than the remembered one: this block is keyed on a few values only,
+        // and a stale `true` would silently kill tap handling for the block's whole lifetime.
+        if (viewModel.isVerticalGestureActive.value) return@pointerInput
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          // A tap that lands on a subtitle must still toggle the UI, so only step aside once the
+          // touch has actually become a subtitle drag/pinch (checked again inside the loop below).
+          if (subtitleGate.isActive) return@awaitEachGesture // this touch belongs to a subtitle
           val downPosition = down.position
-          val downTime = System.currentTimeMillis()
+          // Call-time stamp on the monotonic clock, matching the tick loop above.
+          val tapDownTime = SystemClock.uptimeMillis()
 
-          // Calculate regions
-          val seekAreaFraction = doubleTapSeekAreaWidth / 100f
-          val leftBoundary = size.width * seekAreaFraction
-          val rightBoundary = size.width * (1f - seekAreaFraction)
-          val region = when {
-            downPosition.x > rightBoundary -> if (reverseDoubleTap) "left" else "right"
-            downPosition.x < leftBoundary -> if (reverseDoubleTap) "right" else "left"
-            else -> "center"
-          }
+          // DOWN only classifies: whether this is a first tap, the second of a double, a seek
+          // continuation or a swallowed extra tap. Nothing is committed until the lift.
+          tapChromeEngine.down(
+            time = tapDownTime,
+            x = downPosition.x,
+            y = downPosition.y,
+            env = tapEnvNow(),
+          )
 
-          // Track for potential drag
-          var isDrag = false
-          var wasConsumedByTapGesture = false
+          // Default-deny: the gesture stays clean only while it remains a single pointer that never
+          // becomes a drag/pinch/long press. Every failure mode is folded into this one flag, so
+          // there is no per-gesture rollback call to forget.
+          var clean = true
+          var released = false
+          val slop = viewConfiguration.touchSlop
 
-          do {
+          while (true) {
             val event = awaitPointerEvent()
             val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
 
-            // Check if this is a drag (not a tap)
-            val distance = sqrt(
-              (pointer.position.x - downPosition.x) * (pointer.position.x - downPosition.x) +
-              (pointer.position.y - downPosition.y) * (pointer.position.y - downPosition.y)
-            )
+            // A second finger means this was never a tap.
+            if (event.changes.count { it.pressed } > 1) clean = false
 
-            if (distance > 10f) {
-              isDrag = true
-              // Don't consume - let other pointer inputs handle drag gestures
+            // The touch started on the subtitle and has now become a real drag/pinch: this gesture
+            // belongs to the subtitle recognizer. The lift itself is still seen below.
+            if (subtitleGate.isActive) {
+              clean = false
+              break
+            }
+
+            if (hypot(pointer.position.x - downPosition.x, pointer.position.y - downPosition.y) > slop) {
+              clean = false
             }
 
             if (!pointer.pressed) {
-              // Pointer lifted - this is a tap if it wasn't a drag
-              if (!isDrag && !wasConsumedByTapGesture) {
-                val timeSinceLastTap = downTime - lastTapTime
-                val positionChange = sqrt(
-                  (downPosition.x - lastTapPosition.x) * (downPosition.x - lastTapPosition.x) +
-                  (downPosition.y - lastTapPosition.y) * (downPosition.y - lastTapPosition.y)
-                )
-
-                // Check if this is a continuation of multi-tap sequence
-                val isMultiTapContinuation =
-                  lastTapRegion == region &&
-                  timeSinceLastTap < multiTapContinueWindow &&
-                  positionChange < 100f &&
-                  tapCount >= 2 &&
-                  isDoubleTapSeeking
-
-                // Check if this is a valid double-tap
-                val isDoubleTap =
-                  timeSinceLastTap < doubleTapTimeout &&
-                  lastTapRegion == region &&
-                  positionChange < 100f &&
-                  tapCount == 1
-
-                if (isDoubleTap && !areControlsLocked && !pendingTapInExclusionZone) {
-                  // Valid double-tap detected
-                  tapCount = 2
-                  lastTapTime = downTime
-                  lastTapPosition = downPosition
-                  pendingSingleTapRegion = null // Cancel pending single tap
-                  pendingSingleTapPosition = null
-                  wasConsumedByTapGesture = true
-                  pointer.consume()
-
-                  when (region) {
-                    "right" -> {
-                      val rightGesture = gesturePreferences.rightSingleActionGesture.get()
-                      if (rightGesture == SingleActionGesture.Seek) {
-                        isDoubleTapSeeking = true
-                        lastSeekRegion = "right"
-                        lastSeekTime = System.currentTimeMillis()
-                        if (!isSeekingForwards) viewModel.updateSeekAmount(0)
-                      }
-                      viewModel.handleRightDoubleTap()
-                    }
-                    "left" -> {
-                      val leftGesture = gesturePreferences.leftSingleActionGesture.get()
-                      if (leftGesture == SingleActionGesture.Seek) {
-                        isDoubleTapSeeking = true
-                        lastSeekRegion = "left"
-                        lastSeekTime = System.currentTimeMillis()
-                        if (isSeekingForwards) viewModel.updateSeekAmount(0)
-                      }
-                      viewModel.handleLeftDoubleTap()
-                    }
-                    "center" -> {
-                      viewModel.handleCenterDoubleTap()
-                    }
-                  }
-                } else if (isMultiTapContinuation && isDoubleTapSeeking) {
-                  // Continue multi-tap seeking
-                  tapCount++
-                  wasConsumedByTapGesture = true
-                  pointer.consume()
-                  lastSeekTime = System.currentTimeMillis()
-                  lastTapTime = downTime
-                  lastTapPosition = downPosition
-
-                  when (region) {
-                    "right" -> {
-                      val rightGesture = gesturePreferences.rightSingleActionGesture.get()
-                      if (rightGesture == SingleActionGesture.Seek) {
-                        if (!isSeekingForwards) viewModel.updateSeekAmount(0)
-                      }
-                      viewModel.handleRightDoubleTap()
-                    }
-                    "left" -> {
-                      val leftGesture = gesturePreferences.leftSingleActionGesture.get()
-                      if (leftGesture == SingleActionGesture.Seek) {
-                        if (isSeekingForwards) viewModel.updateSeekAmount(0)
-                      }
-                      viewModel.handleLeftDoubleTap()
-                    }
-                    "center" -> {
-                      viewModel.handleCenterDoubleTap()
-                    }
-                  }
-                } else if (tapCount == 0 || timeSinceLastTap >= doubleTapTimeout) {
-                  // Single tap or timed out - start new tap sequence
-                  tapCount = 1
-                  lastTapTime = downTime
-                  lastTapPosition = downPosition
-                  lastTapRegion = region
-                  pendingSingleTapRegion = region
-                  pendingSingleTapPosition = downPosition
-                  wasConsumedByTapGesture = true
-                  pointer.consume()
-                  
-                  // Instant single tap for center if enabled and not in exclusion zones
-                  // Instant single tap logic
-                  val isCenterImmediate = region == "center" && useSingleTapForCenter
-                  val isLeftImmediate = region == "left" && useSingleTapForLeftRight
-                  val isRightImmediate = region == "right" && useSingleTapForLeftRight
-
-                  if ((isCenterImmediate || isLeftImmediate || isRightImmediate) && !longPressTriggeredDuringTouch) {
-                    val exclusionZoneHeight = size.height * 0.25f // 25% from top and bottom
-                    val inExclusionZone = downPosition.y < exclusionZoneHeight || 
-                                          downPosition.y > size.height - exclusionZoneHeight
-                    
-                    pendingTapInExclusionZone = inExclusionZone // Store for delayed execution check
-
-                    if (!inExclusionZone) {
-                       if (areControlsLocked) {
-                           viewModel.showControls()
-                       } else {
-                           if (isCenterImmediate) viewModel.handleCenterSingleTap()
-                           else if (isLeftImmediate) viewModel.handleLeftSingleTap()
-                           else if (isRightImmediate) viewModel.handleRightSingleTap()
-                       }
-                       
-                       pendingSingleTapRegion = null 
-                    }
-                  } else {
-                    pendingTapInExclusionZone = false
-                  }
-                }
-              }
+              released = true
               break
             }
-          } while (event.changes.any { it.pressed })
+          }
+
+          val liftTime = SystemClock.uptimeMillis()
+          // Duration is checked here, not in the loop: a still hold emits no events at all, so a
+          // loop-local timer would never get the chance to fire.
+          tapChromeEngine.up(
+            time = liftTime,
+            env = tapEnvNow(),
+            cleanTap = clean && released && liftTime - tapDownTime < LongPressDelayMs,
+          )
         }
       }
-      .pointerInput(areControlsLocked, multipleSpeedGesture, brightnessGesture, volumeGesture, moveSubtitleByDragging) {
-        if ((!brightnessGesture && !volumeGesture && multipleSpeedGesture <= 0f && !moveSubtitleByDragging) || areControlsLocked) return@pointerInput
+      .pointerInput(gesturesBlocked, multipleSpeedGesture, brightnessGesture, volumeGesture, longPressSpeedMemoryMode, mediaIdentifier) {
+        if ((!brightnessGesture && !volumeGesture && multipleSpeedGesture <= 0f) || gesturesBlocked) return@pointerInput
 
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          if (subtitleGate.isCandidate) return@awaitEachGesture // this touch belongs to a subtitle
           val startPosition = down.position
-
-          // Reset long press tracking at the start of each gesture
-          longPressTriggeredDuringTouch = false
 
           // State for vertical gestures (volume/brightness)
           var startingY = 0f
@@ -415,22 +512,13 @@ fun GestureHandler(
           var lastMPVVolumeValue = currentMPVVolume ?: 100
           var lastBrightnessValue = currentBrightness
           val brightnessGestureSens = 0.0022f
-          val volumeGestureSens = 0.035f
-          val mpvVolumeGestureSens = 0.035f
-
-          // State for subtitle-position drag (touch on the subtitle, drag up/down)
-          var subPosOriginal = 0
-          var subPosDragStartY = 0f
-          var lastSubPosValue = 0
-
-          // Original speed for long press
-          var originalSpeed = playbackSpeed ?: 1f
+          val volumeGestureSens = (viewModel.maxVolume * brightnessGestureSens).coerceAtLeast(0.001f)
+          val mpvVolumeGestureSens = (volumeBoostingCap.coerceAtLeast(1) * brightnessGestureSens).coerceAtLeast(0.001f)
 
           // Track long press separately
           var longPressTriggered = false
-          val longPressDelay = 500L
           var longPressJob = coroutineScope.launch {
-            delay(longPressDelay)
+            delay(LongPressDelayMs)
             if (!longPressTriggered && paused == false) {
               val distance = sqrt(
                 (down.position.x - startPosition.x) * (down.position.x - startPosition.x) +
@@ -441,29 +529,29 @@ fun GestureHandler(
                 longPressTriggered = true
                 isLongPressing = true
                 longPressStartTime = System.currentTimeMillis()
-                longPressTriggeredDuringTouch = true
+                // A hold is not a tap. The chrome block withholds the commit on its own (it checks
+                // the same LongPressDelayMs at lift), so nothing needs rolling back here.
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                originalSpeed = playbackSpeed ?: 1f
-                // Ramp speed up incrementally to avoid audio filter stutter
-                val startSpeed = originalSpeed
-                val targetSpeed = multipleSpeedGesture
-                val steps = 5
-                val stepDelay = 16L // ~one frame per step
-                for (i in 1..steps) {
-                  val t = i.toFloat() / steps
-                  val intermediateSpeed = startSpeed + (targetSpeed - startSpeed) * t
-                  MPVLib.setPropertyFloat("speed", intermediateSpeed)
-                  if (i < steps) delay(stepDelay)
+                val targetSpeed = when (longPressSpeedMemoryMode) {
+                  LongPressSpeedMemoryMode.Reset -> multipleSpeedGesture
+                  LongPressSpeedMemoryMode.Global -> multipleSpeedGesture
+                  LongPressSpeedMemoryMode.PerVideo ->
+                    mediaIdentifier.takeIf { it.isNotBlank() }?.let {
+                      playerPreferences.longPressSpeedForVideo(it, defaultSpeed = multipleSpeedGesture).get()
+                    } ?: multipleSpeedGesture
                 }
+                // Apply target speed in a single step through speed arbitration so hold-to-speed
+                // cleanly overrides any active Skip Silence boost without corrupting baseSpeed.
+                viewModel.startGestureSpeed(targetSpeed)
 
                 if (showDynamicSpeedOverlay) {
                   isDynamicSpeedControlActive = true
                   hasSwipedEnough = false
                   hasIncrementedSpeedLockHint = false
                   dynamicSpeedStartX = startPosition.x
-                  dynamicSpeedStartValue = multipleSpeedGesture
-                  lastAppliedSpeed = multipleSpeedGesture
-                  viewModel.playerUpdate.update { PlayerUpdates.DynamicSpeedControl(multipleSpeedGesture, false) }
+                  dynamicSpeedStartValue = targetSpeed
+                  lastAppliedSpeed = targetSpeed
+                  viewModel.playerUpdate.update { PlayerUpdates.DynamicSpeedControl(targetSpeed, false) }
                 } else {
                   viewModel.playerUpdate.update { PlayerUpdates.MultipleSpeed }
                 }
@@ -506,35 +594,10 @@ fun GestureHandler(
                     when (gestureType) {
                       "speed_control" -> {
                         dynamicSpeedStartX = currentPosition.x
-                        dynamicSpeedStartValue = MPVLib.getPropertyFloat("speed") ?: multipleSpeedGesture
+                        dynamicSpeedStartValue = viewModel.userSpeed.value
                       }
                       "vertical" -> {
-                        // If the drag started on the subtitle, reposition it instead of
-                        // adjusting brightness/volume (XPlayer-style "grab the subtitle").
-                        val subtitleActive = (MPVLib.getPropertyInt("sid") ?: 0) > 0
-                        val curSubPos = (MPVLib.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get())
-                          .coerceIn(0, 150)
-                        // sub-pos is the subtitle's vertical anchor as a % of height (100 = bottom).
-                        // The text sits above that line, so bias the hit-band upward.
-                        val subAnchorY = (curSubPos.coerceIn(0, 100) / 100f) * size.height
-                        // Subtitles are horizontally centered, so only grab them in the centre
-                        // band. This keeps brightness (far left) / volume (far right) swipes free
-                        // even when they start low on the screen.
-                        val startedOnSubtitle = moveSubtitleByDragging && subtitleActive && !isLongPressing &&
-                          startPosition.y >= subAnchorY - size.height * 0.22f &&
-                          startPosition.y <= subAnchorY + size.height * 0.06f &&
-                          startPosition.x >= size.width * 0.2f &&
-                          startPosition.x <= size.width * 0.8f
-
-                        if (startedOnSubtitle) {
-                          gestureType = "subtitle_pos"
-                          subPosOriginal = curSubPos
-                          lastSubPosValue = curSubPos
-                          subPosDragStartY = startPosition.y
-                          isVerticalGestureActive = true
-                          viewModel.isVerticalGestureActive.value = true
-                          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } else if ((brightnessGesture || volumeGesture) && !isLongPressing) {
+                        if ((brightnessGesture || volumeGesture) && !isLongPressing) {
                           // Exclude system gestures from edges for volume and brightness adjustments
                           val edgeExcludePx = 24.dp.toPx()
                           val isNearEdge = startPosition.x < edgeExcludePx ||
@@ -579,13 +642,13 @@ fun GestureHandler(
                         if (abs(deltaY) > lockThreshold) {
                             if (deltaY < -lockThreshold && !viewModel.isSpeedLocked.value) {
                                 // Swipe Up -> Lock
-                                viewModel.isSpeedLocked.value = true
+                                viewModel.setSpeedLocked(true)
                                 playerTutorialManager.markSpeedLockCompleted()
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 viewModel.playerUpdate.update { PlayerUpdates.SpeedLockHint(lastAppliedSpeed, true) }
                             } else if (deltaY > lockThreshold && viewModel.isSpeedLocked.value) {
                                 // Swipe Down -> Unlock
-                                viewModel.isSpeedLocked.value = false
+                                viewModel.setSpeedLocked(false)
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 viewModel.playerUpdate.update { PlayerUpdates.SpeedLockHint(lastAppliedSpeed, false) }
                             }
@@ -609,7 +672,7 @@ fun GestureHandler(
                           if (abs(lastAppliedSpeed - newSpeed) > 0.01f) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             lastAppliedSpeed = newSpeed
-                            MPVLib.setPropertyFloat("speed", newSpeed)
+                            viewModel.updateGestureSpeed(newSpeed)
                           }
                         }
 
@@ -632,21 +695,6 @@ fun GestureHandler(
                             }
                         }
                       }
-                    }
-                    "subtitle_pos" -> {
-                      // Move the subtitle 1:1 with the finger. Dragging up lowers sub-pos
-                      // (subtitle moves up); dragging down raises it (subtitle moves down).
-                      val deltaY = currentPosition.y - subPosDragStartY
-                      val newSubPos = (subPosOriginal + (deltaY / size.height * 100f))
-                        .toInt()
-                        .coerceIn(0, 150)
-                      if (newSubPos != lastSubPosValue) {
-                        MPVLib.setPropertyInt("sub-pos", newSubPos)
-                        lastSubPosValue = newSubPos
-                        playerTutorialManager.markSubtitleDragCompleted()
-                        viewModel.playerUpdate.update { PlayerUpdates.ShowText("Sub position: $newSubPos") }
-                      }
-                      change.consume()
                     }
                     "vertical" -> {
                       if ((brightnessGesture || volumeGesture) && !isLongPressing) {
@@ -751,12 +799,6 @@ fun GestureHandler(
                       lastBrightnessValue = currentBrightness
                     }
                   }
-                  "subtitle_pos" -> {
-                    isVerticalGestureActive = false
-                    viewModel.isVerticalGestureActive.value = false
-                    subtitlesPreferences.subPos.set(lastSubPosValue)
-                    viewModel.playerUpdate.update { PlayerUpdates.None }
-                  }
                 }
                 gestureType = null
               }
@@ -768,30 +810,25 @@ fun GestureHandler(
           longPressJob.cancel()
 
           if (isLongPressing) {
+            if (hasSwipedEnough && lastAppliedSpeed > 0f) {
+              when (longPressSpeedMemoryMode) {
+                LongPressSpeedMemoryMode.Reset -> Unit
+                LongPressSpeedMemoryMode.Global ->
+                  playerPreferences.holdForMultipleSpeed.set(lastAppliedSpeed)
+                LongPressSpeedMemoryMode.PerVideo -> {
+                  if (mediaIdentifier.isNotBlank()) {
+                    playerPreferences.longPressSpeedForVideo(mediaIdentifier).set(lastAppliedSpeed)
+                  }
+                }
+              }
+            }
             isLongPressing = false
             isDynamicSpeedControlActive = false
             hasSwipedEnough = false
             
-            // Only ramp back down if NOT locked
-            if (!viewModel.isSpeedLocked.value) {
-                // Ramp speed back down incrementally to avoid audio filter stutter
-                val currentSpeed = MPVLib.getPropertyFloat("speed") ?: multipleSpeedGesture
-                val targetSpeed = originalSpeed
-                val steps = 5
-                val stepDelay = 16L
-                coroutineScope.launch {
-                  for (i in 1..steps) {
-                    val t = i.toFloat() / steps
-                    val intermediateSpeed = currentSpeed + (targetSpeed - currentSpeed) * t
-                    MPVLib.setPropertyFloat("speed", intermediateSpeed)
-                    if (i < steps) delay(stepDelay)
-                  }
-                }
-                viewModel.playerUpdate.update { PlayerUpdates.None }
-            } else {
-                // If locked, just clear the hint overlay
-                viewModel.playerUpdate.update { PlayerUpdates.None }
-            }
+            // End gesture override (preserves locked speed if user swiped up to lock)
+            viewModel.endGestureSpeed()
+            viewModel.playerUpdate.update { PlayerUpdates.None }
           }
 
           when (gestureType) {
@@ -805,18 +842,11 @@ fun GestureHandler(
                 lastBrightnessValue = currentBrightness
               }
             }
-            "subtitle_pos" -> {
-              isVerticalGestureActive = false
-              viewModel.isVerticalGestureActive.value = false
-              // Persist the final position so it carries across videos.
-              subtitlesPreferences.subPos.set(lastSubPosValue)
-              viewModel.playerUpdate.update { PlayerUpdates.None }
-            }
           }
         }
       }
-      .pointerInput(pinchToZoomGesture, panAndZoomEnabled, areControlsLocked, isVerticalGestureActive, advancedZoomEnabled) {
-        if (!pinchToZoomGesture || areControlsLocked || isVerticalGestureActive || advancedZoomEnabled) return@pointerInput
+      .pointerInput(pinchToZoomGesture, panAndZoomEnabled, gesturesBlocked, isVerticalGestureActive, advancedZoomEnabled) {
+        if (!pinchToZoomGesture || gesturesBlocked || isVerticalGestureActive || advancedZoomEnabled) return@pointerInput
 
         awaitEachGesture {
           var zoom = 0f
@@ -832,10 +862,48 @@ fun GestureHandler(
           var bh = 0f
 
           awaitFirstDown(requireUnconsumed = false)
+          if (subtitleGate.isCandidate) return@awaitEachGesture // this touch belongs to a subtitle
+
+          // Fingers arrive one at a time, so a four-finger tap spends a few frames with exactly two
+          // down. Without this wait the pinch would start zooming on that two-finger frame and
+          // consume the events before the third and fourth finger land, so the four-finger gesture
+          // could never fire. A short settle window after the last finger arrives decides whether
+          // this is a pinch at all; the window re-arms every time the finger count changes so a
+          // lifted/added finger can never leave a stale baseline behind.
+          var settled = false
+          var lastPressedCount = 0
+          var settleDeadline = 0L
 
           do {
             val event = awaitPointerEvent()
             val pressed = event.changes.filter { it.pressed }
+
+            if (pressed.size != lastPressedCount) {
+              lastPressedCount = pressed.size
+              settleDeadline = SystemClock.uptimeMillis() + FingerSettleMs
+              settled = false
+            }
+
+            if (pressed.size > 2) {
+              // Three or more fingers is never a pinch. Stand down and leave every event unconsumed
+              // so the four-finger recognizer can see all of them.
+              return@awaitEachGesture
+            }
+
+            if (!settled && SystemClock.uptimeMillis() >= settleDeadline) {
+              // Settled: capture a fresh baseline for the frames that follow, so a pinch resumed
+              // after a finger change never zooms against a distance from the previous gesture.
+              prevDist = 0f
+              settled = true
+            }
+
+            // Still waiting to see whether more fingers are coming. Do not consume and do not zoom,
+            // otherwise the very frames that reveal a four-finger tap would already have zoomed.
+            if (!settled) {
+              prevDist = 0f
+              if (event.changes.none { it.pressed }) break
+              continue
+            }
 
             if (pressed.size == 2) {
               val p1 = pressed[0].position
@@ -898,11 +966,12 @@ fun GestureHandler(
         }
       }
       // Single-finger pan (only when Pan & Zoom enabled and zoomed in)
-      .pointerInput(panAndZoomEnabled, pinchToZoomGesture, areControlsLocked, isVerticalGestureActive, advancedZoomEnabled) {
-        if (!panAndZoomEnabled || !pinchToZoomGesture || areControlsLocked || isVerticalGestureActive || advancedZoomEnabled) return@pointerInput
+      .pointerInput(panAndZoomEnabled, pinchToZoomGesture, gesturesBlocked, isVerticalGestureActive, advancedZoomEnabled) {
+        if (!panAndZoomEnabled || !pinchToZoomGesture || gesturesBlocked || isVerticalGestureActive || advancedZoomEnabled) return@pointerInput
 
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          if (subtitleGate.isCandidate) return@awaitEachGesture // this touch belongs to a subtitle
           var panning = false
           var prevX = down.position.x
           var prevY = down.position.y
@@ -983,16 +1052,21 @@ fun GestureHandler(
           } while (event.changes.any { it.pressed })
         }
       }
-      .pointerInput(horizontalSwipeToSeek, swipeToSubtitleSeek, areControlsLocked, gesturePreferences, isVerticalGestureActive) {
-        if ((!horizontalSwipeToSeek && !swipeToSubtitleSeek) || areControlsLocked || isVerticalGestureActive) return@pointerInput
+      .pointerInput(horizontalSwipeToSeek, swipeToSubtitleSeek, gesturesBlocked, gesturePreferences, isVerticalGestureActive) {
+        if ((!horizontalSwipeToSeek && !swipeToSubtitleSeek) || gesturesBlocked || isVerticalGestureActive) return@pointerInput
 
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          // A horizontal swipe that starts on a subtitle (this is exactly the subtitle-seek zone,
+          // the top/bottom 25%) must keep working, so only step aside once the touch has actually
+          // become a vertical subtitle drag/pinch (checked again inside the loop below).
+          if (subtitleGate.isActive) return@awaitEachGesture // this touch belongs to a subtitle
           val startPosition = down.position
           val startTime = System.currentTimeMillis()
           
           var gestureType: String? = null
           var hasStartedSeeking = false
+          var wasPlayingBeforeGestureSeek = false
           var hasTriggeredSubSeek = false
           var initialVideoPosition = 0f
           // Use the sensitivity preference instead of hardcoded value
@@ -1000,6 +1074,9 @@ fun GestureHandler(
           
           do {
             val event = awaitPointerEvent()
+            // The subtitle recognizer claimed the touch (it became a vertical drag/pinch): stop so
+            // we do not fight it. Any horizontal seek already in progress is wound down below.
+            if (subtitleGate.isActive) break
             val pointerCount = event.changes.count { it.pressed }
 
             if (pointerCount == 1) {
@@ -1019,7 +1096,9 @@ fun GestureHandler(
                   // and not conflicting with other gestures
                   if (gestureType == null && 
                       abs(deltaX) > 30f && 
-                      abs(deltaX) > abs(deltaY) * 2f && // Must be strongly horizontal
+                      // Flat enough to be a swipe: within 69° of horizontal (tan(70°) ≈ 2.75). The
+                      // steeper 70°..110° cone around vertical is left to the subtitle drag engine.
+                      abs(deltaY) < abs(deltaX) * 2.75f && 
                       timeSinceStart > 100L && // Avoid conflicts with double-tap
                       !isLongPressing && // Don't conflict with long press
                       !isDynamicSpeedControlActive && // Don't conflict with speed control
@@ -1033,6 +1112,10 @@ fun GestureHandler(
                       hasStartedSeeking = true
                       viewModel.setGestureSeeking(true)
                       initialVideoPosition = position?.toFloat() ?: 0f
+                      wasPlayingBeforeGestureSeek = (paused == false)
+                      if (wasPlayingBeforeGestureSeek) {
+                        runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                      }
                       
                       // Show seekbar if preference enabled
                       if (playerPreferences.showSeekBarWhenSeeking.get()) {
@@ -1050,7 +1133,7 @@ fun GestureHandler(
                     val seekAmount = deltaX * seekSensitivity
                     val targetPosition = (initialVideoPosition + seekAmount).coerceAtLeast(0f)
                     val maxDuration = if (preciseDuration > 0f) preciseDuration else duration?.toFloat() ?: 0f
-                    val clampedPosition = targetPosition.coerceAtMost(maxDuration)
+                    val clampedPosition = if (maxDuration > 0f) targetPosition.coerceAtMost(maxDuration) else targetPosition
                     
                     // Use the same seeking mechanism as seekbar scrubbing
                     // This will update the seekbar position and provide live preview
@@ -1096,6 +1179,10 @@ fun GestureHandler(
             } else if (pointerCount > 1) {
               // Multi-finger detected, cancel horizontal seek
               if (hasStartedSeeking) {
+                if (wasPlayingBeforeGestureSeek) {
+                  runCatching { MPVLib.setPropertyBoolean("pause", false) }
+                  wasPlayingBeforeGestureSeek = false
+                }
                 hasStartedSeeking = false
                 viewModel.setGestureSeeking(false)
                 // Clean up seeking state without showing controls
@@ -1108,6 +1195,10 @@ fun GestureHandler(
 
           // Apply the final seek when gesture ends
           if (hasStartedSeeking) {
+            if (wasPlayingBeforeGestureSeek) {
+              runCatching { MPVLib.setPropertyBoolean("pause", false) }
+              wasPlayingBeforeGestureSeek = false
+            }
             // Clear the horizontal seek update and hide seekbar after a short delay
             coroutineScope.launch {
               delay(300)
@@ -1141,6 +1232,7 @@ fun DoubleTapToSeekOvals(
   
   val showCircularDoubleTapSeek by playerPreferences.showCircularDoubleTapSeek.collectAsState()
   val enableGlass by appearancePreferences.enableGlassPlayerControls.collectAsState()
+  val matchTheme by appearancePreferences.matchPlayerControlsToTheme.collectAsState()
 
   // Track the last direction/amount so we know where to slide/hide and show correct text even when amount becomes 0
   var lastIsRight by remember { mutableStateOf(true) }
@@ -1195,29 +1287,44 @@ fun DoubleTapToSeekOvals(
       label = "circular_seek_scale"
     )
 
-    val circleShape = RoundedCornerShape(36.dp)
+    val doubleTapStyle = LocalControlStyle.current
+    val circleShape = doubleTapStyle.shape
+    val doubleTapResolved: ControlSurfaceColors =
+      doubleTapStyle.surfaceColors(useGlass = enableGlass, matchTheme = matchTheme)
 
-    val glassModifier = if (enableGlass) {
-      Modifier.glassSurface(
-        shape = circleShape,
-        backgroundColor = Color.White.copy(alpha = 0.05f),
-        borderColor = Color.White.copy(alpha = 0.15f),
-        borderWidth = 1.dp,
-        outerShadowColor = Color.Black.copy(alpha = 0.00f),
-        outerShadowBlur = 0.dp,
-        outerShadowOffsetX = 0.dp,
-        outerShadowOffsetY = 0.dp,
-        innerHighlightColor = Color.White.copy(alpha = 0.35f),
-        innerHighlightBlur = 5.dp,
-        innerHighlightOffsetX = (-2).dp,
-        innerHighlightOffsetY = (-2).dp,
-        innerShadowColor = Color.Black.copy(alpha = 0.35f),
-        innerShadowBlur = 5.dp,
-        innerShadowOffsetX = 2.dp,
-        innerShadowOffsetY = 2.dp
-      )
-    } else {
-      Modifier.background(Color.Black.copy(alpha = 0.55f), shape = circleShape)
+    val circleModifier: Modifier = when {
+      // No background requested: draw nothing, let text/chevrons sit on video.
+      !doubleTapStyle.showBackground -> Modifier
+      enableGlass -> {
+        // Glass path: honour showBorder by zeroing the border alpha when the user turned it off.
+        val glassBg = doubleTapResolved.glassBackground
+        val glassBorder = if (doubleTapStyle.showBorder) doubleTapResolved.glassBorder else Color.Transparent
+        Modifier.glassSurface(
+          shape = circleShape,
+          backgroundColor = glassBg,
+          borderColor = glassBorder,
+          borderWidth = controlBorderWidth,
+          outerShadowColor = Color.Black.copy(alpha = 0.00f),
+          outerShadowBlur = 0.dp,
+          outerShadowOffsetX = 0.dp,
+          outerShadowOffsetY = 0.dp,
+          innerHighlightColor = Color.White.copy(alpha = 0.35f),
+          innerHighlightBlur = 5.dp,
+          innerHighlightOffsetX = (-2).dp,
+          innerHighlightOffsetY = (-2).dp,
+          innerShadowColor = Color.Black.copy(alpha = 0.35f),
+          innerShadowBlur = 5.dp,
+          innerShadowOffsetX = 2.dp,
+          innerShadowOffsetY = 2.dp
+        )
+      }
+      else -> Modifier
+        .background(doubleTapResolved.surface, shape = circleShape)
+        .then(
+          if (doubleTapResolved.border != null) {
+            Modifier.border(doubleTapResolved.border!!, shape = circleShape)
+          } else Modifier
+        )
     }
 
     if (amount != 0 || overlayAlpha > 0.01f) {
@@ -1231,39 +1338,52 @@ fun DoubleTapToSeekOvals(
             .fillMaxWidth(seekAreaFraction),
           contentAlignment = Alignment.Center,
         ) {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+          // Plain Box, not M3 Surface: Surface installs an indication pointer consumer that
+          // interferes with rapid double-tap-to-seek gestures landing on the pill.
+          Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
               .graphicsLayer {
                 alpha = overlayAlpha
                 scaleX = overlayScale * scale
                 scaleY = overlayScale * scale
               }
+              .height(ControlStyle.CAPSULE_HEIGHT)
+              .widthIn(min = 96.dp)
+              .clip(circleShape)
+              .then(circleModifier),
           ) {
-            // Rounded circle around the chevrons
-            Box(
-              modifier = Modifier
-                .size(72.dp)
-                .clip(circleShape)
-                .then(glassModifier),
-              contentAlignment = Alignment.Center
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.padding(horizontal = 12.dp),
             ) {
-              CombiningChevronsAnimation(
-                isRight = isRight,
-                trigger = animationTrigger
-              )
+              if (!isRight) {
+                CombiningChevronsAnimation(isRight = false, trigger = animationTrigger)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = "-${seekDisplayAmount}s",
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = doubleTapResolved.content,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Clip,
+                )
+              } else {
+                Text(
+                  text = "+${seekDisplayAmount}s",
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = doubleTapResolved.content,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Clip,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                CombiningChevronsAnimation(isRight = true, trigger = animationTrigger)
+              }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Seek time display right below the circle
-            Text(
-              text = if (isRight) "+${seekDisplayAmount}s" else "-${seekDisplayAmount}s",
-              fontSize = 18.sp,
-              fontWeight = FontWeight.ExtraBold,
-              color = Color.White
-            )
           }
         }
       }

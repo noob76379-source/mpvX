@@ -47,6 +47,14 @@
     "source_hash": "3d1908ad8d0b7ca6bf14ae302bdd7a0e4deb731c275d9b439d1b9ac4618c4908",
     "translated_value": "Mostrar carpetas locales y el explorador de archivos"
   },
+  "pref_appearance_tab_shorts_title": {
+    "source_hash": "f7b29b8a857ac6fc832abfcb836146d602469ff97cd7a44843b4f18cc3f1c2a5",
+    "translated_value": "RexShorts"
+  },
+  "pref_appearance_tab_shorts_summary": {
+    "source_hash": "9d4d8335dad31905a305f046be458d5fd7124ab79096f2bf159e40450ce87fe1",
+    "translated_value": "Alternar fuentes de video vertical de ritmo rápido"
+  },
   "pref_appearance_tab_recents_title": {
     "source_hash": "2344da54d85827011b4bed41ad88c675bc47f5b94cf858e57c1bef4ef40f38fe",
     "translated_value": "Reproducidos recientemente"
@@ -396,12 +404,14 @@
     "translated_value": "Buscar"
   },
   "pref_autoplay_title": {
-    "source_hash": "289414abd1599be93f3056a98eb2164ab269585c00c4cf97526281a6f87ac34c",
-    "translated_value": "Activar navegación siguiente/anterior"
+    "source_hash": "eb139bb5327c966eea150fd1517645795589d2092b275c2ad2d9edb8109f5a71",
+    "translated_value": "Poner automáticamente en la fila los videos de la carpeta",
+    "ignore_warnings": false
   },
   "pref_autoplay_summary": {
-    "source_hash": "57d7558a208d8aa82292439f82259757131b542b462e451f470ca091b35d2907",
-    "translated_value": "Mostrar botones de siguiente/anterior para todos los videos de la carpeta"
+    "source_hash": "70b6e7c45facac641f50f538877c4b6b723d342c26e591a9e5a103526a90f92e",
+    "translated_value": "Agregar automáticamente todos los videos de la carpeta a una lista de reproducción",
+    "ignore_warnings": false
   },
   "pref_autoplay_next_video_title": {
     "source_hash": "a4bebacb05a300f3585be5244a9ae76a079f9f0c0be653b69a4666d7fefc81fe",
@@ -544,8 +554,9 @@
     "translated_value": "Reproductor"
   },
   "pref_player_summary": {
-    "source_hash": "83dff0ed3b2441b2954dffd28959f2e9f26be827d4d85d0e54135ea77107e7e1",
-    "translated_value": "Orientación, gestos y controles"
+    "source_hash": "0ee27746ec32b9200eaeb13342a9024567e5b727552fd486819335a4601d9d0a",
+    "translated_value": "Orientación, reproducción y visualización",
+    "ignore_warnings": false
   },
   "pref_player_orientation": {
     "source_hash": "e3d11242200fe8f2f21c2e5334ba0e0a7aa4dcd2a4533f92f4ec921fa9ff16a4",
@@ -712,8 +723,9 @@
     "translated_value": "Gestos"
   },
   "pref_gesture_summary": {
-    "source_hash": "db47d1a0268a6228a7208cf2fd781f333a2a0e0549397aa51905c08868b6e632",
-    "translated_value": "Doble toque, controles multimedia"
+    "source_hash": "510e247b3a2f3dee57b0a2575bbc10605f037bac212814d08324c25d777ab5a5",
+    "translated_value": "Gestos en la pantalla, doble toque, controles multimedia",
+    "ignore_warnings": false
   },
   "pref_gesture_double_tap_title": {
     "source_hash": "b7f18903d7ca55dde65f4cd88cf7ee05ab86ce74e1fa4872bf6da4f569791574",
@@ -804,8 +816,9 @@
     "translated_value": "Buscar en relación con la posición inicial del arrastre en lugar de la posición absoluta del dedo."
   },
   "pref_gesture_double_tap_custom_info": {
-    "source_hash": "ae38018a716be660ae4cb8fad8c13950957f31d68659e95be1db86cf3aa7fc24",
-    "translated_value": "You can bind custom actions to these gestures in input.conf using the following key codes:\n\nLeft: MBTN_LEFT_DBL\nCenter: MBTN_MID_DBL\nRight: MBTN_RIGHT_DBL"
+    "source_hash": "5235624166409edeaa69e9c101c392873ea37869d1bdd9dcc0d3c1076a76de98",
+    "translated_value": "Puedes asignar acciones personalizadas a estos gestos en el archivo input.conf utilizando los siguientes códigos de teclas:",
+    "ignore_warnings": false
   },
   "pref_gesture_media_title": {
     "source_hash": "d07deb8344922b975cd38c7159ac14e708774db894e8233c7022217e43cebd40",
@@ -824,8 +837,9 @@
     "translated_value": "Siguiente"
   },
   "pref_gesture_media_custom_info": {
-    "source_hash": "548e830844d75abb5e46b7cfc19b5a42a2a72185eb7907371aa3f07c990dd0c5",
-    "translated_value": "You can bind custom actions to media controls in input.conf using the following key codes:\n\nPrevious: PREV\nPlay/Pause: PLAYPAUSE\nNext: NEXT"
+    "source_hash": "1930fd98ef113ba8c37d1a841b52ae03349dd2cbc202d8f849b2b6c443e1981a",
+    "translated_value": "Puedes vincular acciones personalizadas a los controles multimedia en input.conf usando los siguientes códigos de tecla:",
+    "ignore_warnings": false
   },
   "pref_gesture_view_title": {
     "source_hash": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
@@ -1270,6 +1284,34 @@
   "pref_about_donate_upi": {
     "source_hash": "7b06e0160857f939dc67543aa6b732b08a7df5426d18a5bda423c10c17d91258",
     "translated_value": "UPI"
+  },
+  "pref_about_telegram_title": {
+    "source_hash": "acdd1e734125f341604c0efbabdcc4c4b0597e8f6235d66c2445edd1812838c1",
+    "translated_value": "Telegram"
+  },
+  "pref_about_telegram_channel": {
+    "source_hash": "91f73f4ab812f8522527527c6ed88fd132339efcd85b049e7813c83ee6e85e21",
+    "translated_value": "Canal de Telegram"
+  },
+  "pref_about_telegram_channel_summary": {
+    "source_hash": "030e21f2e3a202063115c3ba7ddab4170044da1f4036042635eb0e0e8f6c7afd",
+    "translated_value": "Únete a nuestro canal para estar al tanto de actualizaciones y novedades"
+  },
+  "pref_about_telegram_group": {
+    "source_hash": "475c139925e37b96cd08daf0f688e376dc6264101d7493b5cbf59270ade9ba27",
+    "translated_value": "Grupo de chat de Telegram"
+  },
+  "pref_about_telegram_group_summary": {
+    "source_hash": "a3d28a1aeba4e955c2ff2f6b5f5fd9576a0910a08d023b04bfdd30ce15a08cae",
+    "translated_value": "Interactúa y conversa con la comunidad"
+  },
+  "pref_about_show_community_icon_title": {
+    "source_hash": "17e92b2e17aabb0caf014acdc98aa53a11daa095cc39a15b25b8be381ba0f06b",
+    "translated_value": "Acceso rápido a la comunidad"
+  },
+  "pref_about_show_community_icon_summary": {
+    "source_hash": "2551d19a23759c9ed381c149bbc87030e70f00ac65819fadb5ba9d3e3247cde7",
+    "translated_value": "Mostrar acceso rápido a los enlaces de la comunidad en la cabecera de inicio"
   },
   "player_sheets_add_ext_sub": {
     "source_hash": "ce4c8004fdd4008a9c8e0639558134195b40fee1f7a91d8d9330b500be4e42d0",
@@ -2656,8 +2698,9 @@
     "translated_value": "Agregue videos a su dispositivo para ver carpetas aquí"
   },
   "search_in_all_storage_volumes": {
-    "source_hash": "338363568aa6e0f9fef16b0ba5eea8e2edf705d0296426dd284ad3b6a13942a7",
-    "translated_value": "Buscar en todos los volúmenes de almacenamiento..."
+    "source_hash": "0a0bc8dfde3d2a544222b2e5a764ad79045551864238924f8438e97f10ba3d25",
+    "translated_value": "Buscar en todo el almacenamiento",
+    "ignore_warnings": false
   },
   "search_in_folder_placeholder": {
     "source_hash": "88c080604340610100483fcfb1023e3b5c2715bcc14d7619c874f002527deb9b",
@@ -3023,6 +3066,18 @@
     "source_hash": "ef86a0ed928794a4be6a964201fac2fb1d57e1836b14e307e6376ba36ad7a29a",
     "translated_value": "Arrastra para reordenar"
   },
+  "community_links": {
+    "source_hash": "c03ae0d9f673b00fa6cc75d7145e826ad778ccc1a98a844b6ce6c8ba74cceba5",
+    "translated_value": "Enlaces de la comunidad"
+  },
+  "community_hub": {
+    "source_hash": "27039d3dc5a712cf154597ed8e03d388ddc374e7d03c64c8c15be4f8b20fb84d",
+    "translated_value": "Centro de comunidad"
+  },
+  "connect_social_media": {
+    "source_hash": "9d239de7b0ed7de60244a5961db1d76c7491179ddb1d623a48f639b6bd0c70b8",
+    "translated_value": "Conéctate con nosotros en las redes sociales"
+  },
   "sort_and_view_options": {
     "source_hash": "4b3f780068d25f6e7a5c408cb1592655605c244fed58105a87493caf0d71ebf0",
     "translated_value": "Opciones de clasificación y visualización"
@@ -3047,13 +3102,105 @@
     "source_hash": "97b4c73cc4f3cd5cc22e8fd00a0eec6f49471cf16a3c27a68242efcc9bd975ff",
     "translated_value": "Configuración de medios"
   },
+  "pref_category_rexshorts": {
+    "source_hash": "f7b29b8a857ac6fc832abfcb836146d602469ff97cd7a44843b4f18cc3f1c2a5",
+    "translated_value": "RexShorts"
+  },
+  "pref_category_rexshorts_settings": {
+    "source_hash": "4ffd056902fddd7800abcd9a677af1c2217b3e188852f5f7fa32e16e615f57a6",
+    "translated_value": "Ajustes de RexShorts"
+  },
+  "pref_category_rexshorts_settings_desc": {
+    "source_hash": "9d9c806a716f2fa5dad79b42b5b52c259d0179a4a2c990e6e349a11e2cc483ce",
+    "translated_value": "Administrar contenido activado/desactivado, aleatorio y bloqueado"
+  },
   "pref_category_advanced_about": {
     "source_hash": "d23893de6b1f3820a9bfda6997cd37c1afe24368b3e0d345183e3a38340faccf",
     "translated_value": "Avanzado y Acerca de"
   },
+  "pref_enable_rexshorts": {
+    "source_hash": "8f4fda2be3c68f9110b10e8c043d0335197692c91d4d7e3e942cc5f2c32e2f96",
+    "translated_value": "Habilitar RexShorts"
+  },
+  "pref_enable_rexshorts_summary": {
+    "source_hash": "aa3f2dc69c6b3a08e4470580eb05b32ed1ba3dfc41d5627e55548e77f0d1e234",
+    "translated_value": "Mostrar la pestaña Shorts en la barra de navegación inferior"
+  },
+  "pref_auto_swipe_shorts": {
+    "source_hash": "8ccfaaee3df18bf412d6ff740e5a889a4a612711621899e6ddd4a8623bf8816c",
+    "translated_value": "Deslizar automáticamente al siguiente short"
+  },
+  "pref_auto_swipe_shorts_summary": {
+    "source_hash": "9e959cc1d0f3f8b59afd14396d96f5704669d6092a585877586dcce2fb5d3f70",
+    "translated_value": "Pase automáticamente al siguiente short cuando finalice el actual"
+  },
+  "pref_enable_glass_shorts_controls": {
+    "source_hash": "d6efc502444fe2fdb335902330df34e9610e1ef839ebf2531cdf6d8a734e6b81",
+    "translated_value": "Controles de Shorts con efecto cristal"
+  },
+  "pref_enable_glass_shorts_controls_summary": {
+    "source_hash": "f2a9d90064da2118bf97971aeb12330c4d31a91efd578fbeca6afc5ad4c167e9",
+    "translated_value": "Aplicar efecto cristal a los botones de acción de Shorts"
+  },
+  "pref_category_discovery": {
+    "source_hash": "80fc402133201fbe0e4e9962a9570e741856aa8b0c033f1a20a9bcb06c68e809",
+    "translated_value": "Descubrir"
+  },
+  "pref_include_short_horizontal_videos": {
+    "source_hash": "6abca2323fd949c5a4e6ae933cb07b17404aeabf6e5da8fa48b940b7e55253da",
+    "translated_value": "Incluir videos normales en Shorts"
+  },
+  "pref_include_short_horizontal_videos_summary": {
+    "source_hash": "255d07ffe47f91ef9f7a2f9ce27f212677eb3470e5405d8a7418709213dfd79d",
+    "translated_value": "Mostrar vídeos horizontales en el feed si son shorts"
+  },
+  "pref_max_horizontal_video_duration": {
+    "source_hash": "2117a0c81cc13661ef3c725538ddb771c06df6af21e3cc88b825b79641b6ebcf",
+    "translated_value": "Duración horizontal máxima"
+  },
+  "pref_max_horizontal_video_duration_desc#plural#one": {
+    "source_hash": "ff48e59a7adb621ea08e3a92d3de9a166ad34807342c59cbd846204d41ae728c",
+    "translated_value": "Limitar vídeos horizontales a %d minuto"
+  },
+  "pref_max_horizontal_video_duration_desc#plural#other": {
+    "source_hash": "fe81f18d76e6c51d4dfc763e1be1056b5d71236dfd77d6bd780241c008e792e2",
+    "translated_value": "Limitar vídeos horizontales a %d minutos"
+  },
+  "pref_sourced_folders": {
+    "source_hash": "094a77098e9a9cefd71c346916e2cb612c3b0a3a7b3480f01d090923b6f17824",
+    "translated_value": "Carpetas de origen"
+  },
+  "pref_sourced_folders_all": {
+    "source_hash": "be4d20359075311ba9d5084c7b32b95f7b8749cd5c7a919cf72ce6f47f98a296",
+    "translated_value": "Obtenido de todos los directorios escaneados"
+  },
+  "pref_sourced_folders_count": {
+    "source_hash": "ae06c60cb39db585113009538b9cb7228781349d4ac366340e049fc8073282ac",
+    "translated_value": "Procedente de %1$d carpeta(s)"
+  },
+  "pref_sourced_folders_list": {
+    "source_hash": "5a9ed12c5f51149a240cd4d76a378d0b11b1879bd422c2136f80c81a66ea22f3",
+    "translated_value": "Procedente de: %1$s"
+  },
+  "pref_category_content_management": {
+    "source_hash": "cc0bd7b0a47c5dd99cb714edfb8c8dbfc0b9762933f250439b7364429c80fc90",
+    "translated_value": "Gestión de contenidos"
+  },
   "pref_blocked_videos": {
     "source_hash": "9ba5b84e68b751aa27d373c78c46f9bd775f23fcb05543dedf4a7ae22d038a33",
     "translated_value": "Vídeos bloqueados"
+  },
+  "pref_blocked_videos_summary": {
+    "source_hash": "2e27c3ab2ecd8c8f69818a27b80cd9f7be8a875fc53c11ac6ffe82a939bfd33e",
+    "translated_value": "Ver y administrar shorts bloqueados"
+  },
+  "pref_select_sourced_folders": {
+    "source_hash": "d6255cd240f95d580c875e2f5e13c54a8e3629de632f121fc4fb5a25277eb12a",
+    "translated_value": "Seleccionar carpetas de origen"
+  },
+  "pref_select_sourced_folders_desc": {
+    "source_hash": "c225c5af2eed2c97bf09424d3ff8abd0a9588814069a207fe4152a931f3cc733",
+    "translated_value": "Elija directorios de los que obtener shorts. Si no se selecciona ninguno, los shorts se obtendrán de todas las carpetas."
   },
   "pref_category_updates": {
     "source_hash": "22e2bada8f1c65cd83f4ba976f0027c5dd7cb81d5d2199cd1b0130792841eef4",
@@ -3199,10 +3346,6 @@
     "source_hash": "799c269135742a36ae48dddf3a69c47c7d2a428a34e351f6da93ae6490101b47",
     "translated_value": "Controles"
   },
-  "player_sheets_tab_settings": {
-    "source_hash": "74a883a037bc227f91891ab654a753d3a99f31ab06ae5b5d2b6e594a692b41f8",
-    "translated_value": "Ajustes"
-  },
   "player_sheets_tab_interaction": {
     "source_hash": "b7d2863247e0230fc402347740098d2e3f799aae27be97da0936e97aca77e16c",
     "translated_value": "Interacción"
@@ -3233,7 +3376,7 @@
   },
   "permission_explanation_playstore_intro": {
     "source_hash": "7c58da3afdee9176c232d32f8820dad935e3491384934dfd4f8d1f87a0967a8c",
-    "translated_value": "mpvX necesita acceso a sus archivos de video para proporcionar su funcionalidad principal como reproductor multimedia."
+    "translated_value": "mpvRex necesita acceso a sus archivos de video para proporcionar su funcionalidad principal como reproductor multimedia."
   },
   "permission_used_exclusively_for": {
     "source_hash": "6ed4e23643e43257622b531cb481838c21b6569b17ffce10bd869b2e28d5503f",
@@ -3245,7 +3388,7 @@
   },
   "permission_explanation_standard_intro": {
     "source_hash": "b3984644043ddf9ee0874be53633a2deba9894802268407b9d62a664de32f86e",
-    "translated_value": "mpvX siempre ha requerido permiso de acceso al almacenamiento, ya que es esencial que la aplicación encuentre todos los archivos multimedia y de subtítulos en su dispositivo, incluidos los que no son compatibles con el sistema."
+    "translated_value": "mpvRex siempre ha requerido permiso de acceso al almacenamiento, ya que es esencial que la aplicación encuentre todos los archivos multimedia y de subtítulos en su dispositivo, incluidos los que no son compatibles con el sistema."
   },
   "permission_security_policy_change": {
     "source_hash": "e75ddded5ead1b18d34976c5d562bf8a049bb1655140974b64fcdc9df7d7a7a8",
@@ -3257,7 +3400,7 @@
   },
   "opensource_github_notice": {
     "source_hash": "33b54a5eb9477bcf424e306dab1ef42970b4ce83bc38c015b71e233466ebb507",
-    "translated_value": "mpvX es un proyecto de código abierto. Puede revisar el código fuente y verificar cómo se utilizan los permisos visitando nuestro repositorio de GitHub en:"
+    "translated_value": "mpvRex es un proyecto de código abierto. Puede revisar el código fuente y verificar cómo se utilizan los permisos visitando nuestro repositorio de GitHub en:"
   },
   "privacy_assurance_final": {
     "source_hash": "6526f0743b4a35b0f23d3ecc9cadf55eaa290512bbd8dfa0c4dbecf11bba6035",
@@ -3265,15 +3408,15 @@
   },
   "permission_required_photos_videos": {
     "source_hash": "c52cca55c3667c09dcdf418ebc3f73c550080308f87ebc5eedbb3a487a92726a",
-    "translated_value": "mpvX requiere permiso de \"Fotos y videos\" para acceder y reproducir sus archivos de video almacenados en su dispositivo."
+    "translated_value": "mpvRex requiere permiso de \"Fotos y videos\" para acceder y reproducir sus archivos de video almacenados en su dispositivo."
   },
   "permission_required_storage": {
     "source_hash": "f48d86a17eb8f3a7affd9a70d8b2bce3e1c2c03a4b28425056af07bf2482d4e5",
-    "translated_value": "mpvX requiere permiso de \"Almacenamiento\" para acceder y reproducir sus archivos multimedia almacenados en su dispositivo."
+    "translated_value": "mpvRex requiere permiso de \"Almacenamiento\" para acceder y reproducir sus archivos multimedia almacenados en su dispositivo."
   },
   "permission_required_all_files": {
     "source_hash": "c7db9d1146c903832fa41d25fb5c979133cd7c69a1a76f43456e73ff67e41080",
-    "translated_value": "mpvX requiere permiso de \"Acceso a todos los archivos\" para descubrir medios y subtítulos en su dispositivo debido a un cambio en la política de seguridad en Android 11 y versiones posteriores."
+    "translated_value": "mpvRex requiere permiso de \"Acceso a todos los archivos\" para descubrir medios y subtítulos en su dispositivo debido a un cambio en la política de seguridad en Android 11 y versiones posteriores."
   },
   "permission_explanation_tiramisu_plus": {
     "source_hash": "8937114a7104cdac78132189939889a6f577d61e72df50eff7a528c70437ff7b",
@@ -3640,12 +3783,14 @@
     "translated_value": "Permanecer en el vídeo actual cuando termine"
   },
   "pref_player_playlist_mode_summary_on": {
-    "source_hash": "57d7558a208d8aa82292439f82259757131b542b462e451f470ca091b35d2907",
-    "translated_value": "Mostrar botones de siguiente/anterior para todos los videos de la carpeta"
+    "source_hash": "70b6e7c45facac641f50f538877c4b6b723d342c26e591a9e5a103526a90f92e",
+    "translated_value": "Agregar automáticamente todos los videos de la carpeta a una lista de reproducción",
+    "ignore_warnings": false
   },
   "pref_player_playlist_mode_summary_off": {
-    "source_hash": "4bcc67a0a26893cc27b2aab27743e2312bc359aab9b07037d841584fd3f91f57",
-    "translated_value": "Reproduzca videos individualmente (seleccione varios para la lista de reproducción)"
+    "source_hash": "4eed9d6407793068440273d2b727fb5634145e80acaa73532a0ad764fd1a2f7c",
+    "translated_value": "Reproduce los videos uno por uno (selecciona varios para reproducirlos como una lista de reproducción)",
+    "ignore_warnings": false
   },
   "pref_player_keep_screen_on_when_paused_summary_on": {
     "source_hash": "f2412ba37ae77d99eb6734bc44638fb84875f1442e967b640cf669bf48ad3290",
@@ -3660,8 +3805,9 @@
     "translated_value": "Imagen en imagen automática"
   },
   "pref_player_auto_pip_summary": {
-    "source_hash": "5ad6b5dc4df87526ab0468d2430463132737f39be0a796d4c392ee2ef473301c",
-    "translated_value": "Ingrese automáticamente al modo PIP al presionar Inicio o Atrás"
+    "source_hash": "918c6de06657726f9bce2f23593280db6a9d310b4030a623a263b1385c7d035d",
+    "translated_value": "Entrar automáticamente al modo PIP al presionar Atrás o Inicio",
+    "ignore_warnings": false
   },
   "pref_player_dynamic_speed_overlay": {
     "source_hash": "0833cc3858eda92366c0b49c6c5df8f79456393203981703797adf09f8ea1b39",
@@ -4310,5 +4456,1344 @@
   "filter_preset_deep_black_desc": {
     "source_hash": "dbac9195f155e6e2e319e6ce93148a1db93926ce48cb546eb99f2cfca33fd24e",
     "translated_value": "Negros mejorados para pantallas OLED"
+  },
+  "pref_gesture_double_tap_left": {
+    "source_hash": "58eb9032e3bb83f0e39d644ebc87ca254117b95bf458483bec7379bea0b419d0",
+    "translated_value": "Izquierda"
+  },
+  "pref_gesture_double_tap_center": {
+    "source_hash": "d946067427e930a14aed20312fbd850cff72428d4d602ed04a2ed164ba7d63f4",
+    "translated_value": "Centro"
+  },
+  "pref_gesture_double_tap_right": {
+    "source_hash": "883361d5d682a1574410961ce51450b6e036a779c9f098dec71e28aec832bfa6",
+    "translated_value": "Derecha"
+  },
+  "pref_appearance_tab_you_title": {
+    "source_hash": "356beb0523d5412a1c60f6d9fa200a57a70acbcf3aba1058fbc50169d37d88c3",
+    "translated_value": "Pestaña 'Tú'",
+    "ignore_warnings": false
+  },
+  "open_with_mini_player": {
+    "source_hash": "84f3c6b3e068e3286640c7d03ac3fd9e8dee4083cc43a70dc74d9c75d534cf23",
+    "translated_value": "Abrir con el mini reproductor",
+    "ignore_warnings": false
+  },
+  "ui_loading": {
+    "source_hash": "ba3bbbe10d8bef66441c88536ce7b8e724e2829b59a3da658654f4961cd61ae5",
+    "translated_value": "Cargando…",
+    "ignore_warnings": false
+  },
+  "ui_loading_percent": {
+    "source_hash": "2956bcfd1e3a3d76b430beb1a2bb522293fba763b74b4030eec1ae9a12d9d096",
+    "translated_value": "Cargando %d%%",
+    "ignore_warnings": false
+  },
+  "pref_appearance_tab_you_summary": {
+    "source_hash": "8f3301b863e59e058f79d2e1d2fd69eb64e1c4e2e7b2bbc956910e798f3114c1",
+    "translated_value": "Combine las listas de reproducción y las reproducidas recientemente en una sola pestaña",
+    "ignore_warnings": false
+  },
+  "pref_appearance_show_next_previous_buttons_title": {
+    "source_hash": "38ca0e738d72e40e148dc948d9d1b3bc2fc594894699a5fd7c537bcf3d2f55ca",
+    "translated_value": "Mostrar botones siguiente/anterior",
+    "ignore_warnings": false
+  },
+  "pref_appearance_show_next_previous_buttons_summary": {
+    "source_hash": "a86423b7655ae3f91c713e5a1b9cc29ceb2c553faf705e80187a0138a577a24c",
+    "translated_value": "Mostrar los botones de salto siguiente y anterior en la superposición de controles del reproductor",
+    "ignore_warnings": false
+  },
+  "pref_appearance_player_always_dark_mode_disabled_toast": {
+    "source_hash": "4ee4b5d0bac9c18e718114e180c97338a89662975d6e7d41cf1b5104b36440aa",
+    "translated_value": "Se requiere el modo siempre oscuro del reproductor cuando los controles del reproductor de cristal están habilitados",
+    "ignore_warnings": false
+  },
+  "pref_autoplay_on_open_title": {
+    "source_hash": "15ea89726de133c1c039d13cc62d23bad3c449dcaf4f208c793e75d78ef0eb06",
+    "translated_value": "Reproducción automática al abrir",
+    "ignore_warnings": false
+  },
+  "pref_autoplay_on_open_summary": {
+    "source_hash": "3b42f84a032a0e5c71f4a500b02b152a61edce09aea03dbc30aea65aca7d1136",
+    "translated_value": "Iniciar automáticamente la reproducción cuando se abre el archivo multimedia",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_playback_title": {
+    "source_hash": "b19825c20fabcd3c8789b24591e91b76fc2e1a2b9d947a806dd06e8581fe7531",
+    "translated_value": "Reanudar la reproducción",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_playback_summary": {
+    "source_hash": "5b9d41b1b46feafa4f6cd1125f8716f5b56999768e29f1da71d64d77f3d7f0ed",
+    "translated_value": "Elige cómo se abren los vídeos vistos anteriormente",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_always": {
+    "source_hash": "2f1fc268a4f35b1de0ff76acfafab95e99d5ba949c315dcb9087e0ee6a21e764",
+    "translated_value": "Reanudar siempre",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_always_summary": {
+    "source_hash": "1ef17835e31af5c7a1ddce78ed0ece619f27ebd9334f543cc45f585e3c2e1291",
+    "translated_value": "Reanudar automáticamente desde la última posición guardada",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_ask": {
+    "source_hash": "91da6bc629e0a3283107d5d84072d03044ec6818d41c65cb2726e3a89f67da17",
+    "translated_value": "pregunta cada vez",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_ask_summary": {
+    "source_hash": "15b6fc8713a23c9dc79d4d5798924ca96ea9e9be01a618e9085cc281ce7a9d83",
+    "translated_value": "Solicitar reanudar o comenzar de nuevo",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_never": {
+    "source_hash": "dfd6ac91c0301255351c05449f7dbc8e156287cca8b342a2326b06f51ff66e75",
+    "translated_value": "Empezar siempre de nuevo",
+    "ignore_warnings": false
+  },
+  "pref_player_resume_mode_never_summary": {
+    "source_hash": "77a3b3dc38a06be1572d27ae161e660fa1ca6f6844d94b77a16e0394d1f1ecce",
+    "translated_value": "Iniciar siempre la reproducción desde las 00:00",
+    "ignore_warnings": false
+  },
+  "player_resume_prompt_title": {
+    "source_hash": "c8cdf903a7d7903dd79938a343c55bf3906a5cb1a7ac9dd443d7ea431b5c94ad",
+    "translated_value": "¿Reanudar la reproducción?",
+    "ignore_warnings": false
+  },
+  "player_resume_prompt_message": {
+    "source_hash": "3d99cb250872c088272d9d537f5667c4c4dac79ca813986e6165214ca254abab",
+    "translated_value": "Anteriormente viste hasta %1$s.",
+    "ignore_warnings": false
+  },
+  "player_resume_prompt_message_with_duration": {
+    "source_hash": "972fc0f899a90e352f726d18b66bd4dbdc068ca1a8b8c4886384f2e0386efc49",
+    "translated_value": "Anteriormente viste hasta %1$s de %2$s.",
+    "ignore_warnings": false
+  },
+  "player_resume_action_resume": {
+    "source_hash": "d640c7421da066618a39daf4266da5f61f66a9b1afcd626481b831a17064965d",
+    "translated_value": "Reanudar",
+    "ignore_warnings": false
+  },
+  "player_resume_action_start_over": {
+    "source_hash": "b0045b84fe47c0bb4e403bebd0e11af5e895b6799e462440f5c73588fefd418b",
+    "translated_value": "Empezar de nuevo",
+    "ignore_warnings": false
+  },
+  "player_resumed_from_pill": {
+    "source_hash": "859eaa481fe757edaf1ef45133fd8c9c9a3b95b299647c62f839c31483de7e8e",
+    "translated_value": "Reanudado desde %1$s",
+    "ignore_warnings": false
+  },
+  "player_restart_action": {
+    "source_hash": "6b983a81e5e8099e4e23a368e72636e31f029f2e691e5be714106b8cf59d70a7",
+    "translated_value": "Reiniciar",
+    "ignore_warnings": false
+  },
+  "pref_player_auto_resume_on_ask_title": {
+    "source_hash": "d4732e4846b080167df38b33fcc396df8c7484f3b9001a09924294a109beb66f",
+    "translated_value": "Reanudar automáticamente la reproducción",
+    "ignore_warnings": false
+  },
+  "pref_player_auto_resume_on_ask_summary_on": {
+    "source_hash": "73f7f920886a9d67ba3047e9ef7570a668deefcf98c797bbb652981c777ba900",
+    "translated_value": "Reanudar automáticamente y ofrecer comenzar de nuevo",
+    "ignore_warnings": false
+  },
+  "pref_player_auto_resume_on_ask_summary_off": {
+    "source_hash": "875da2b90027c2cda88932cb1d1d579377fd55038547085d01ddf00b28ec42f7",
+    "translated_value": "Comience de nuevo y ofrezca reanudar la reproducción.",
+    "ignore_warnings": false
+  },
+  "player_prompt_resume_pill": {
+    "source_hash": "c08336cb0aa324476161d98ce43b880787d92ecdcf05dfde32d067df251047b8",
+    "translated_value": "Visto hasta %1$s",
+    "ignore_warnings": false
+  },
+  "pref_player_section_mini_player": {
+    "source_hash": "2113289ad08a45a1abb862209124013539ec3be064da742b091486a0883f5ff6",
+    "translated_value": "Mini reproductor",
+    "ignore_warnings": false
+  },
+  "pref_player_play_in_mini_player": {
+    "source_hash": "d61f08d5fd33f074485c77a0cdc3b4055bf5ccedc8440bd85aad56ae0c5ae629",
+    "translated_value": "Reproducir audio en mini reproductor",
+    "ignore_warnings": false
+  },
+  "pref_player_play_in_mini_player_summary_on": {
+    "source_hash": "04659693cbab529635701a72cff2331ddd3f27f41f627d91c16890be2624324e",
+    "translated_value": "Al tocar un archivo de audio, se inicia la reproducción directamente en la barra inferior del mini reproductor.",
+    "ignore_warnings": false
+  },
+  "pref_player_play_in_mini_player_summary_off": {
+    "source_hash": "005a5e05767ac3b40fe16ba60a5b089cad3615f3b230ee11faa1ec02a45b111f",
+    "translated_value": "Al tocar un archivo de audio, se abre el reproductor en pantalla completa.",
+    "ignore_warnings": false
+  },
+  "pref_player_remember_long_press_speed_title": {
+    "source_hash": "85272ee685dbbf73aeacd10cab9f58fbfcdb5951364af1bb10719a6706710f6e",
+    "translated_value": "Recuerda la velocidad ajustada",
+    "ignore_warnings": false
+  },
+  "pref_player_remember_long_press_speed_summary": {
+    "source_hash": "6d161fe6c0f48d9b1233cdf1b4754078dd4bb130c2a3fc814843004eb0a96687",
+    "translated_value": "Elige cómo se reutilizará la velocidad ajustada para las siguientes pulsaciones prolongadas",
+    "ignore_warnings": false
+  },
+  "pref_subtitles_force_ltr_title": {
+    "source_hash": "fb45f337d881507d8dc130fd6ed0fbe54629f0b90cbab8e0b4219a049a7ae09b",
+    "translated_value": "Forzar dirección LTR",
+    "ignore_warnings": false
+  },
+  "pref_subtitles_force_ltr_summary": {
+    "source_hash": "fe329c788bfa244d3662b2364554f5e8112b3f1babccad2dd1eab7d3ab0644a1",
+    "translated_value": "Fuerza la dirección de izquierda a derecha para los subtítulos RTL",
+    "ignore_warnings": false
+  },
+  "pref_subtitles_encoding_title": {
+    "source_hash": "f1633cd16ad9fb5b136ebd723afb3d1bda659c96d177fc6b06bd710ba9379bb3",
+    "translated_value": "Codificación de subtítulos",
+    "ignore_warnings": false
+  },
+  "pref_subtitles_encoding_summary": {
+    "source_hash": "bd92050f1da6b02345316cf579ed79d326033f50a5d7d64a8f2dea8cc558daab",
+    "translated_value": "Codificación de caracteres utilizada para subtítulos externos.",
+    "ignore_warnings": false
+  },
+  "pref_advanced_history_auto_remove_deleted_title": {
+    "source_hash": "fbf27355b8337fb9cc69f924f491623abaa216ca5d2b875eaa09320d50f5376c",
+    "translated_value": "Eliminar automáticamente los archivos borrados",
+    "ignore_warnings": false
+  },
+  "pref_advanced_history_auto_remove_deleted_summary": {
+    "source_hash": "c058f83a000047e96f9468966ce10e7dd219c77489847f7c761ef543fecf59f0",
+    "translated_value": "Eliminar y limpiar automáticamente los archivos multimedia borrados de Reproducidos recientemente",
+    "ignore_warnings": false
+  },
+  "pref_advanced_history_exclude_external_title": {
+    "source_hash": "26993a8e4c67bdd749a78c0526f3ce99616412e47415983fa617dd808c7af4d3",
+    "translated_value": "Excluir medios externos y compartidos",
+    "ignore_warnings": false
+  },
+  "pref_advanced_history_exclude_external_summary": {
+    "source_hash": "fccb53666c18c8b9e9f6df17c24e7cf454d9a7e3f8692411246dd3d64c8b7079",
+    "translated_value": "No agregar archivos multimedia a Reproducidos recientemente cuando se abra desde otras aplicaciones o desde el menú de compartir",
+    "ignore_warnings": false
+  },
+  "player_sheets_sub_primary_position": {
+    "source_hash": "ac576666b92c92f254560797ed5860419a4df1c17ec840ead51a3912cc8f52ec",
+    "translated_value": "Posición principal del subtítulo",
+    "ignore_warnings": false
+  },
+  "player_sheets_secondary_sub_position": {
+    "source_hash": "40e95b6f530cf95d114927b62840277c15d1e997f6cc8930a27067dce39510cf",
+    "translated_value": "Posición de subtítulos secundarios",
+    "ignore_warnings": false
+  },
+  "player_sheets_secondary_sub_scale": {
+    "source_hash": "237eed33626952d871df08646c6af8c3059a3074d3d17ee3fee89ea690c0473c",
+    "translated_value": "Escala de subtítulos secundarios",
+    "ignore_warnings": false
+  },
+  "player_sheets_stats_page_6_desc": {
+    "source_hash": "18721e35a2991cafd411845aeebab326fae1a58dbcd0fb7828eac75520abc8c1",
+    "translated_value": "Estadísticas del sistema. Nivel de batería, consumo de energía, temperatura, RAM, pantalla.",
+    "ignore_warnings": false
+  },
+  "diagnostics_playback_decoder_header": {
+    "source_hash": "c055c291b4584dd1625ed5ba13ba0836eeab88eef7aa446fbec5f6b5442e429a",
+    "translated_value": "REPRODUCCIÓN Y DECODIFICADOR",
+    "ignore_warnings": false
+  },
+  "diagnostics_power_thermals_header": {
+    "source_hash": "4e16dc1519219c2acf0b15e26841bc6fad47b3f3903b701d33509f1e004d0650",
+    "translated_value": "ENERGÍA Y TEMPERATURA",
+    "ignore_warnings": false
+  },
+  "diagnostics_session_header": {
+    "source_hash": "cb66ec751f958acf43b6fec80a2002e8312c2b2d458a7e42da526aa7bd647fc9",
+    "translated_value": "SESIÓN",
+    "ignore_warnings": false
+  },
+  "diagnostics_app_cpu": {
+    "source_hash": "faf249d914da963d836e2a653ea76db6864b610873063cecb3ec22819bae7233",
+    "translated_value": "CPU de la aplicación",
+    "ignore_warnings": false
+  },
+  "diagnostics_memory_cache_header": {
+    "source_hash": "85d2b773539168beba2726c6bd5cb18be926905c2214265b9501ddfbf1e2c99e",
+    "translated_value": "MEMORIA Y CACHÉ",
+    "ignore_warnings": false
+  },
+  "diagnostics_process_memory": {
+    "source_hash": "e083bd83e9d3e97e3b3e7dbe6cca0dcac2c1342b57cb7984792ec01beee22c28",
+    "translated_value": "Proceso",
+    "ignore_warnings": false
+  },
+  "diagnostics_process_memory_value": {
+    "source_hash": "dc39ca0bc05a7fc8b9391e2fa1c8ed4b50534c321c3bfee63d060a5b3719e686",
+    "translated_value": "PSS %1$s | Java %2$s/%3$s | Nativo %4$s",
+    "ignore_warnings": false
+  },
+  "diagnostics_playback_cache": {
+    "source_hash": "2db1db07062e4a013e4662a3eab15891bd2dcaffe689d97cf99a605bf6fe5b67",
+    "translated_value": "Reproducción",
+    "ignore_warnings": false
+  },
+  "diagnostics_playback_cache_value": {
+    "source_hash": "f7e3ecc958e7f803872d374c89975dfd1012e66601d47a0e47ed805629f1d7c0",
+    "translated_value": "%1$.1f s almacenados en el búfer | Paquetes %2$s | Archivo %3$s",
+    "ignore_warnings": false
+  },
+  "you": {
+    "source_hash": "08b041935798fbf6fd6ff51099ffedb140a475889986d14f5559ff8e7fc571dd",
+    "translated_value": "Tú",
+    "ignore_warnings": false
+  },
+  "view_all": {
+    "source_hash": "30a64216eaeac5d3a328c11bf5e3269d10a3ca0d50aa7a8b99337ab429b73cb2",
+    "translated_value": "Ver todo",
+    "ignore_warnings": false
+  },
+  "watched": {
+    "source_hash": "1ca8c1c0de6fce0f4d13389a8e4a4cb646a316516fc7efbc9c734fc6026fcc75",
+    "translated_value": "Visto",
+    "ignore_warnings": false
+  },
+  "pref_include_no_media_content_title": {
+    "source_hash": "9e21cf77ffa88f31e8f8bf68c5e043f0cda538d5d71bc47e98dfc29f174307bc",
+    "translated_value": "Incluir contenido `.nomedia`",
+    "ignore_warnings": false
+  },
+  "pref_include_no_media_content_summary": {
+    "source_hash": "354fed8e3a8123ea40f8c0d63c442f1540f1f0f28728e8e04fc62831fdaf6170",
+    "translated_value": "Mostrar archivos multimedia de las carpetas excluidas de la biblioteca multimedia de Android. El escaneo de estas carpetas puede tardar más tiempo.",
+    "ignore_warnings": false
+  },
+  "pref_add_library_root": {
+    "source_hash": "82b5438745c48d29ecc17cf127d1b7417a37d5d1a9e1129d5b1a1df63812cc88",
+    "translated_value": "Agregar carpeta de biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_clear_library_roots": {
+    "source_hash": "0a0a92e4e587e34b48262799feff56a5048658befbc0c952608e5549f54294dc",
+    "translated_value": "Eliminar carpetas de biblioteca seleccionadas",
+    "ignore_warnings": false
+  },
+  "pref_library_root_count": {
+    "source_hash": "56037758a5b4aecad14a51d05336621d4a4f578198bfad48a6e2def89845dd2c",
+    "translated_value": "Carpetas de biblioteca seleccionadas: %1$d",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_title": {
+    "source_hash": "b8b8255c88730e62b1dd6572b811079cc6650f1749253c02263486d8ff8e00db",
+    "translated_value": "Carpetas de escaneo de la biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_summary": {
+    "source_hash": "511d592cc2c64a5c770fa37c243294d937f3e4634f28263eb746ec93b790bc8c",
+    "translated_value": "Carpetas personalizadas y directorios raíz de SAF autorizados explícitamente para la indexación de la biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_empty_title": {
+    "source_hash": "80240065dd49cad0556bd390ba0bacbddadadb119d904b34e1ea9e2baa0d500e",
+    "translated_value": "No se han agregado carpetas de biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_empty_message": {
+    "source_hash": "a1222427300615cc15f2644694dd6ff70930be35a6bf9818c2114a371ec2a8bb",
+    "translated_value": "Agrega rutas de carpetas personalizadas o directorios de almacenamiento externo para indexarlos en tu biblioteca.",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_clear_all_confirm_title": {
+    "source_hash": "afabb5f19c661db0b7b132a72ae4f18d1d4858b67197ccad6d33ed75cef57b33",
+    "translated_value": "¿Eliminar todas las carpetas de la biblioteca?",
+    "ignore_warnings": false
+  },
+  "pref_library_roots_clear_all_confirm_message": {
+    "source_hash": "a06872879fbd8d4198e3a535d54e6914c8797fa398656791c4bd9214f71daa5e",
+    "translated_value": "¿Estás seguro de que quieres eliminar todas las raíces de escaneo de bibliotecas agregadas? Se liberarán los permisos guardados.",
+    "ignore_warnings": false
+  },
+  "pref_media_library_title": {
+    "source_hash": "1beb470bcc494ea941b4512485c2d5f7e43346ae5f64086c63670ca294f78ab4",
+    "translated_value": "Medios y biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_media_library_summary": {
+    "source_hash": "1b1d170a91e428a094fb3726a3b540a7f6f288c0d766f0115d99d529dd4bd2b5",
+    "translated_value": "Administrar rutas de escaneo, archivos .nomedia, carpetas en la lista negra e indexación",
+    "ignore_warnings": false
+  },
+  "pref_category_content_discovery": {
+    "source_hash": "2f920c60a70134cb06bdba00bdc9656293268e9266953e468316f90b0957fbbe",
+    "translated_value": "Contenido y descubrimiento",
+    "ignore_warnings": false
+  },
+  "pref_category_storage_exclusions": {
+    "source_hash": "1fbe77f3e142f0afcfc10fc6b1eff4b93917ae1563fb5ee3f4131cad1cfa6956",
+    "translated_value": "Almacenamiento y exclusiones",
+    "ignore_warnings": false
+  },
+  "pref_category_library_maintenance": {
+    "source_hash": "5cbe78f9ee15b1d85033483e65a67a4414390e946d0791d71cb4b5cdc3065257",
+    "translated_value": "Mantenimiento de la biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_rescan_library_title": {
+    "source_hash": "c5ac5b41824488cd5663bf625db6a883713d790e84e6f5844341aa02b151eef0",
+    "translated_value": "Forzar un nuevo escaneo de la biblioteca",
+    "ignore_warnings": false
+  },
+  "pref_rescan_library_summary": {
+    "source_hash": "126875d1e1c5bbb8736f1bb321ddfb6ca66cf400e619ff572b0ab0c0a713b41d",
+    "translated_value": "Reindexar el almacenamiento compartido interno y las rutas personalizadas para detectar archivos multimedia",
+    "ignore_warnings": false
+  },
+  "pref_clear_metadata_cache_title": {
+    "source_hash": "98928bac09661c44a9f739deb8404dc2b4ee20713411e7ff1539b23570f0f547",
+    "translated_value": "Borrar caché de metadatos",
+    "ignore_warnings": false
+  },
+  "pref_clear_metadata_cache_summary": {
+    "source_hash": "e341085154d6bc76f047b511f7347759c46cacce3d89d86ccade9db566060882",
+    "translated_value": "Eliminar los metadatos de los videos almacenados en caché, las dimensiones de los fotogramas y la caché de miniaturas",
+    "ignore_warnings": false
+  },
+  "pref_rescan_started_toast": {
+    "source_hash": "5b11c335879a9c2e50362e5a019e2403a0069636022b839ca0a3fdc022655723",
+    "translated_value": "Se inició el nuevo escaneo de la biblioteca multimedia",
+    "ignore_warnings": false
+  },
+  "pref_cache_cleared_toast": {
+    "source_hash": "c4c4d13d542efce4b542175770501073714590e3c5b4b780478a7478e2b8f53e",
+    "translated_value": "Caché de metadatos borrada",
+    "ignore_warnings": false
+  },
+  "media_info_folder_path": {
+    "source_hash": "98bca2fab915abe0541e612db447c6cf9ad18d1aaa595f052c5d1bf6a697995b",
+    "translated_value": "Ruta de la carpeta",
+    "ignore_warnings": false
+  },
+  "community_already_joined": {
+    "source_hash": "8fdecf3bd747f49d5f20a7375cf9dcc48ce0dd3b625b4d0e4c04022b190e72e7",
+    "translated_value": "Ya me uní",
+    "ignore_warnings": false
+  },
+  "community_never_show_again": {
+    "source_hash": "f2d1044281dce5ac4a57ae691fced59a896549a616b006a56744d9cf90fcedd1",
+    "translated_value": "Nunca volver a mostrar",
+    "ignore_warnings": false
+  },
+  "community_not_now": {
+    "source_hash": "a0e63d7c7125d29af84d6919af5550529be77c327324940c98c4b2cb13a99c8c",
+    "translated_value": "Ahora no",
+    "ignore_warnings": false
+  },
+  "community_already_joined_message": {
+    "source_hash": "731c09e3ba3ea9e345670f8d57d0831eac5ea216d9b0e0ac5a7a81de9bcf21c9",
+    "translated_value": "También puedes encontrar estos enlaces a la comunidad en Preferencias → Acerca de.",
+    "ignore_warnings": false
+  },
+  "btn_label_quality": {
+    "source_hash": "255da5c20861b5ef51d5ffe2a15c97d76ff1bdf8c608fcad3291e31b73677749",
+    "translated_value": "Calidad de video",
+    "ignore_warnings": false
+  },
+  "video_quality": {
+    "source_hash": "255da5c20861b5ef51d5ffe2a15c97d76ff1bdf8c608fcad3291e31b73677749",
+    "translated_value": "Calidad de video",
+    "ignore_warnings": false
+  },
+  "video_quality_auto": {
+    "source_hash": "0286249762f7c94349cdc0ba3bb2255baf9a80036e2193ead1d77696f888582f",
+    "translated_value": "Automático",
+    "ignore_warnings": false
+  },
+  "video_quality_not_available": {
+    "source_hash": "6097f5ef6ccd5195dd56666c442491ffa4d6fb7e12d323b3efb193eaa9daf3d3",
+    "translated_value": "No hay calidades de transmisión disponibles para este contenido multimedia",
+    "ignore_warnings": false
+  },
+  "video_quality_addon_outdated": {
+    "source_hash": "3f06b56db903377fd75dcd82181bf0f8de3ecea1391be6fb58c9ebf90d444ba5",
+    "translated_value": "Actualiza la aplicación complementaria REX Ytdlp para habilitar el cambio de calidad",
+    "ignore_warnings": false
+  },
+  "video_quality_set_as_default": {
+    "source_hash": "cd9fd6617ee7296789b0770b8d12d95ecd1698d06f4454eeeccf53394786f1e8",
+    "translated_value": "Establecer \"%1$s\" como predeterminado",
+    "ignore_warnings": false
+  },
+  "video_quality_default_saved": {
+    "source_hash": "726a779f8d716babbfaffa4a6155da8b880d902be2c4811049838d31d1005531",
+    "translated_value": "Calidad predeterminada establecida en %1$s",
+    "ignore_warnings": false
+  },
+  "clip_export_title": {
+    "source_hash": "e451241a796d1a078628d746383417d8994dd62b8db95f781eae26a0712259a5",
+    "translated_value": "Exportar clip",
+    "ignore_warnings": false
+  },
+  "clip_export_fast_title": {
+    "source_hash": "d64456a493972b23f66ea664509da8d82391b0e0c5c710038d44fee4c9101f4a",
+    "translated_value": "Rápido (copia sin pérdida)",
+    "ignore_warnings": false
+  },
+  "clip_export_fast_desc": {
+    "source_hash": "6df31d35ac20fd08ab985332c7aecd55af5b06782ba1299ec1e5ef88b90d3149",
+    "translated_value": "Copia instantánea de la transmisión con calidad 100 % original. Comienza en el fotograma clave más cercano.",
+    "ignore_warnings": false
+  },
+  "clip_export_exact_title": {
+    "source_hash": "ee4be3bb77a547c44fc3462fa5f8bdfd3701c95adc57c0d8f4cee7a819b63551",
+    "translated_value": "Fotograma exacto (transcodificación)",
+    "ignore_warnings": false
+  },
+  "clip_export_exact_desc": {
+    "source_hash": "672b110e36461b9f71a9df32d85b370af415721c056177e20953a666d33fbeda",
+    "translated_value": "Exportación con precisión de fotograma a partir de la marca de tiempo exacta.",
+    "ignore_warnings": false
+  },
+  "clip_export_fast_tag": {
+    "source_hash": "4b86dab6fdeaa7641e7c467cf43325ac8fa44b3711734816da763b0c9ea1a31d",
+    "translated_value": "Sin pérdidas",
+    "ignore_warnings": false
+  },
+  "clip_export_exact_tag": {
+    "source_hash": "388bf409083301d34513ba75e3ff9a952c66643d1e2e76d9296e78f52b194a89",
+    "translated_value": "Precisión de fotograma",
+    "ignore_warnings": false
+  },
+  "clip_export_duration": {
+    "source_hash": "270fd8d2cd2c082852e29a6da892ce04087fcae52b38a06c4579ddc3eaa53ac7",
+    "translated_value": "Duración: %s",
+    "ignore_warnings": false
+  },
+  "generic_off": {
+    "source_hash": "ca7981b46ecf2c1787b6d76d81d9fd7fa0ca95842e2fcc2a452869891a9334d1",
+    "translated_value": "Desactivado",
+    "ignore_warnings": false
+  },
+  "network_share_unreachable": {
+    "source_hash": "803271d9a81b2c5e36cd33fc32a6e309cbe2350dd367f641bc2709ba3174a126",
+    "translated_value": "No se puede acceder al recurso compartido de red.",
+    "ignore_warnings": false
+  },
+  "pref_player_autoplay_on_open": {
+    "source_hash": "15ea89726de133c1c039d13cc62d23bad3c449dcaf4f208c793e75d78ef0eb06",
+    "translated_value": "Reproducción automática al abrir",
+    "ignore_warnings": false
+  },
+  "pref_player_autoplay_on_open_summary": {
+    "source_hash": "3b42f84a032a0e5c71f4a500b02b152a61edce09aea03dbc30aea65aca7d1136",
+    "translated_value": "Iniciar la reproducción automáticamente al abrir el archivo multimedia",
+    "ignore_warnings": false
+  },
+  "pref_player_autoplay_on_open_summary_on": {
+    "source_hash": "3b42f84a032a0e5c71f4a500b02b152a61edce09aea03dbc30aea65aca7d1136",
+    "translated_value": "Iniciar la reproducción automáticamente al abrir el archivo multimedia",
+    "ignore_warnings": false
+  },
+  "pref_player_autoplay_on_open_summary_off": {
+    "source_hash": "c31265ce635049e54ff10cd7117490aaaa4ac3511cd33e08950922f5ed5d1471",
+    "translated_value": "Abrir el contenido multimedia en estado de pausa",
+    "ignore_warnings": false
+  },
+  "shorts_restart_from_beginning": {
+    "source_hash": "928a13ee4db186788f9f65a29f3e3805659088d647137cc332da0adee6a88546",
+    "translated_value": "Volver a empezar desde el principio",
+    "ignore_warnings": false
+  },
+  "shorts_reshuffle_feed": {
+    "source_hash": "b7e3878a92d39faf585b61e1fee84bf33b70ade12f8b04d58bc113ba92b2c823",
+    "translated_value": "Reorganizar el feed",
+    "ignore_warnings": false
+  },
+  "pref_player_default_aspect_ratio": {
+    "source_hash": "e6a2a15fef200b5885e21c8391af0a024b6514ebf835b6f3dda4c68da2514d23",
+    "translated_value": "Relación de aspecto predeterminada"
+  },
+  "pref_player_remember_aspect_ratio": {
+    "source_hash": "135e7d192c29a9948ec4fa930757c9e0e6766dae2e431188fbe3543458f38ddf",
+    "translated_value": "Recordar la relación de aspecto en los videos"
+  },
+  "pref_player_remember_aspect_ratio_summary": {
+    "source_hash": "d8428d48f856a9b5d565452b28716a54d1f5518c873e1eec24e47f7e155cabcd",
+    "translated_value": "Guardar la relación de aspecto utilizada en el reproductor para los videos siguientes"
+  },
+  "system_default": {
+    "source_hash": "d8081c667c73359f755864913dd9e6be70e785e8b864d7715b5c41c2b143245b",
+    "translated_value": "Configuración predeterminada del sistema",
+    "ignore_warnings": false
+  },
+  "pref_appearance_language_title": {
+    "source_hash": "f5b8f8e081be7cc907a6b2060283050df6763bcd194460a45ae5ef701cc073f3",
+    "translated_value": "Idioma de la aplicación",
+    "ignore_warnings": false
+  },
+  "pref_appearance_language_summary": {
+    "source_hash": "804612730cf2f722e87ebf6949f7b64140ac66bd5b2e177ce1985f7d8f80ce22",
+    "translated_value": "Cambiar el idioma de visualización de la aplicación",
+    "ignore_warnings": false
+  },
+  "welcome_title": {
+    "source_hash": "aa2d6198377acdf724084a9772d1d17fe5da03abe2714bfb3fad052614d08f7c",
+    "translated_value": "Bienvenido a mpvRex",
+    "ignore_warnings": false
+  },
+  "welcome_subtitle": {
+    "source_hash": "b7adf909929fb5db446486aaecb29969f0ceca395533d186b8c53a97be550df0",
+    "translated_value": "Tu reproductor multimedia moderno, potente y personalizable.",
+    "ignore_warnings": false
+  },
+  "welcome_language_section_title": {
+    "source_hash": "864313e9304389938163bc3b37d8b1b267c5ef0f412ec8db3b17d1665a08db43",
+    "translated_value": "Idioma preferido",
+    "ignore_warnings": false
+  },
+  "welcome_language_section_desc": {
+    "source_hash": "fdc934aa646226cde15e2462b5ebf2057092bf5a2518fb36c4590f0a61194b1b",
+    "translated_value": "Selecciona el idioma de visualización",
+    "ignore_warnings": false
+  },
+  "storage_access_granted": {
+    "source_hash": "27a6b7c15d87472b3e1755008ee50823a96cacb5a8dd4e9a8ffb0c79d8e2b647",
+    "translated_value": "Acceso al almacenamiento concedido",
+    "ignore_warnings": false
+  },
+  "storage_access_granted_desc": {
+    "source_hash": "f79315de73e666ea34e15ece13a6cf5997c6cb1e2085db1630e1a499aa97f288",
+    "translated_value": "Se ha otorgado el permiso. mpvRex está listo para detectar y reproducir tus archivos multimedia.",
+    "ignore_warnings": false
+  },
+  "welcome_grant_permission": {
+    "source_hash": "e402e05f0e4cfb26b583ac50c9243d5d88093d421adec9836650227633605ff9",
+    "translated_value": "Conceder permiso",
+    "ignore_warnings": false
+  },
+  "welcome_get_started": {
+    "source_hash": "983f311018642b0ae60c71253b5735579906d43d260ea926ebe5e815b1c97abb",
+    "translated_value": "Empezar",
+    "ignore_warnings": false
+  },
+  "welcome_skip_permission": {
+    "source_hash": "cd2e4e1e58dfa64ce37a7c6c59efaaa1436842ec9b8da53137d56e34e463ebfd",
+    "translated_value": "Continuar sin acceso al almacenamiento",
+    "ignore_warnings": false
+  },
+  "preview_chapter_chip": {
+    "source_hash": "ac6d63d52707fda1023a28c015d0a39a920fd9b252c0b9533b9d8127e600c2a5",
+    "translated_value": "1:06 • Capítulo 1",
+    "ignore_warnings": false
+  },
+  "sort_by": {
+    "source_hash": "c9129025bd3ff6522a7eeebc1abf1481f36e4ac9d74524a473ac1c3be1c6fc2f",
+    "translated_value": "Ordenar por",
+    "ignore_warnings": false
+  },
+  "cd_toggle_sort_order": {
+    "source_hash": "609855b3bfc1b3cfb6dafb6c339cfbee056303e766bcf06017ea81446da89410",
+    "translated_value": "Cambiar el orden de clasificación",
+    "ignore_warnings": false
+  },
+  "cd_expand": {
+    "source_hash": "07548c2c6511d4d1780564de8a237a1966cf9c99a97cf5c8a185e6c2aeacff09",
+    "translated_value": "Expandir",
+    "ignore_warnings": false
+  },
+  "cd_collapse": {
+    "source_hash": "be6eb1fc3b05bf9dceebad2eac7841d1b2f40bda9aa2da34df8ca22af02bc3ed",
+    "translated_value": "Colapsar",
+    "ignore_warnings": false
+  },
+  "sort_type_title": {
+    "source_hash": "7e8cd2056da73a7fefb6cd91f4e5d199d08d9058c517b9a2476b1b520324d674",
+    "translated_value": "Título",
+    "ignore_warnings": false
+  },
+  "sort_type_duration": {
+    "source_hash": "4fc52a3c4c558b517c463b22d86d0e3b9cfd4255c98fe3510f9075b37ab419c9",
+    "translated_value": "Duración",
+    "ignore_warnings": false
+  },
+  "sort_type_date": {
+    "source_hash": "99c40ab405926cb5ad1def9cff4d7ce624f8f8abfff4e85f655347fcb949d08e",
+    "translated_value": "Fecha",
+    "ignore_warnings": false
+  },
+  "sort_type_size": {
+    "source_hash": "1af851907331c0ed99e7c63b4e55df808bc5fc4c990a1cf80ca8c0f76daf1f3b",
+    "translated_value": "Tamaño",
+    "ignore_warnings": false
+  },
+  "sort_type_count": {
+    "source_hash": "37bac4952becf21ac5838d3c9ba82811bc421c857571e89634dcbe346681d54c",
+    "translated_value": "Recuento",
+    "ignore_warnings": false
+  },
+  "sort_order_ascending": {
+    "source_hash": "77184595bde3befc7f5a20efc97caea43f4858e4c97cd2ee406af2c61db3266c",
+    "translated_value": "Ascendente",
+    "ignore_warnings": false
+  },
+  "sort_order_descending": {
+    "source_hash": "79479a6c76d8416ab7839952a2f8222e350862464f4d02db13d8d8f9551dbf8e",
+    "translated_value": "Descendente",
+    "ignore_warnings": false
+  },
+  "sort_order_longest": {
+    "source_hash": "802803c7888480fc3a394d9c3060e509a76ff29c9e223246060a734b88a80f41",
+    "translated_value": "más largo",
+    "ignore_warnings": false
+  },
+  "sort_order_oldest": {
+    "source_hash": "505dc450753e546ecbef6830acea257dc35d0d5303d8e76d0d605a7997a10a42",
+    "translated_value": "más antiguo",
+    "ignore_warnings": false
+  },
+  "sort_order_smallest": {
+    "source_hash": "b2443d1a486e89394d77d9823d55af518353744d29b727f2fcaeaff48198d574",
+    "translated_value": "El más pequeño",
+    "ignore_warnings": false
+  },
+  "sort_order_largest": {
+    "source_hash": "5511a4b7d571662097f8c45c5d65b463eb6d6b872a0ddf4284ee7af8df086e5b",
+    "translated_value": "El más grande",
+    "ignore_warnings": false
+  },
+  "view_mode_folder": {
+    "source_hash": "74ccd43303847f2655300641a934959cdb11689ce171aa0f00faa92917fbd340",
+    "translated_value": "Carpeta",
+    "ignore_warnings": false
+  },
+  "view_mode_library": {
+    "source_hash": "dc20b3d5d2cddf82fad332821ca5e9a4efdcede4a273aa193d2b495bdcc92825",
+    "translated_value": "Biblioteca",
+    "ignore_warnings": false
+  },
+  "layout": {
+    "source_hash": "a511909161e1b84fb81b52028fc2ce79525a96b40ccda823caa4a66ee64772b5",
+    "translated_value": "Diseño",
+    "ignore_warnings": false
+  },
+  "layout_mode_list": {
+    "source_hash": "6f202f54a7b2d8fe42aa804eabe48ef900cdf73a74c570a47fd1b1a4920a051d",
+    "translated_value": "Lista",
+    "ignore_warnings": false
+  },
+  "layout_mode_grid": {
+    "source_hash": "0d7d12ac624c66e687f98a68ce621c8a44531d5da1db7d0005aa215e2f1d964f",
+    "translated_value": "Cuadrícula",
+    "ignore_warnings": false
+  },
+  "grid_columns": {
+    "source_hash": "d2e509b3176a52f703f699c97a3f25f7bc2de6db9cd8590b7fdee8d3958c061d",
+    "translated_value": "Columnas de la cuadrícula",
+    "ignore_warnings": false
+  },
+  "folder_grid": {
+    "source_hash": "88c304ca406eeb9d2a75efb307f16465071311eea8523a9e3c4906474a482d9f",
+    "translated_value": "Cuadrícula de carpetas",
+    "ignore_warnings": false
+  },
+  "num_columns#plural#one": {
+    "source_hash": "c2d607d7696f7c1f765d969a911d921bb3d85bc85db560fed5f63be2bd1cfe07",
+    "translated_value": "%1$d columna",
+    "ignore_warnings": false
+  },
+  "num_columns#plural#other": {
+    "source_hash": "73fceb47cefbf498e5274660328de323f6ddbda37f1c34697672bea6fe73f05e",
+    "translated_value": "%1$d columnas",
+    "ignore_warnings": false
+  },
+  "filters": {
+    "source_hash": "546ebb8eb993ea561029d9febd84c363bdb09010bb2cb915a8287762b76b9a64",
+    "translated_value": "Filtros",
+    "ignore_warnings": false
+  },
+  "filter_audio_files": {
+    "source_hash": "85b791f3241caa0d91a2d7fecc8d32d231ead7285972e3f6be4296c2793d07c8",
+    "translated_value": "Archivos de audio",
+    "ignore_warnings": false
+  },
+  "filter_show_nomedia_folders": {
+    "source_hash": "dbf90ed1a8adb11ff46f6c219bfd248aa2dca3b77cb70d10d3c41d8693b20052",
+    "translated_value": "Mostrar carpetas .nomedia",
+    "ignore_warnings": false
+  },
+  "fields": {
+    "source_hash": "616f48c1db195b6f23031e5064d19920ab9f1c394100bbad51800d1020f7702d",
+    "translated_value": "Sectores",
+    "ignore_warnings": false
+  },
+  "field_video_thumbnails": {
+    "source_hash": "2a15ae206631e0b2b6b96698ece5930c08fae3992c58d3a6001f0c419424c771",
+    "translated_value": "Miniaturas de videos",
+    "ignore_warnings": false
+  },
+  "field_full_name": {
+    "source_hash": "8e00cdf71fa7cc76882846b180305bb5bc1d658057630d4f87bb12c07754c30b",
+    "translated_value": "Nombre completo",
+    "ignore_warnings": false
+  },
+  "field_total_videos": {
+    "source_hash": "8664dff1bd2f5245692b20ee8909c375e8a63951a428c62b29f20325ffca9c12",
+    "translated_value": "Vídeos totales",
+    "ignore_warnings": false
+  },
+  "field_total_duration": {
+    "source_hash": "a1a08a77edd86ec9c1919534c45d98986e5fa4f4c4de8ce7bf29703efc9edd8f",
+    "translated_value": "Duración total",
+    "ignore_warnings": false
+  },
+  "field_folder_size": {
+    "source_hash": "b2fd0cd87713f82d13dc4fbbac25cb5a43a45e09f542f31d85d424f4a05dbb55",
+    "translated_value": "Tamaño de carpeta",
+    "ignore_warnings": false
+  },
+  "field_file_size": {
+    "source_hash": "cf18d7d7b624cfde1a2b3163d142488d158a0044925017b8a5a2fe8ede14be34",
+    "translated_value": "Tamaño de archivo",
+    "ignore_warnings": false
+  },
+  "field_resolution": {
+    "source_hash": "d4055fafa3794fa88b1e89e70c167d5a9575067a1442a6d94e9520d65a575378",
+    "translated_value": "Resolución",
+    "ignore_warnings": false
+  },
+  "field_framerate": {
+    "source_hash": "76c739796a87afe53448db44c204e0fc5d3577fdf2dbf36c76eda731adc39456",
+    "translated_value": "Velocidad de fotogramas",
+    "ignore_warnings": false
+  },
+  "field_progress_bar": {
+    "source_hash": "a4616f1ea376a701915a487a093b4972f2b2c7234f588a0228300b9fa40abe7b",
+    "translated_value": "Barra de progreso",
+    "ignore_warnings": false
+  },
+  "field_subtitle_indicator": {
+    "source_hash": "5ce5506960e14df7bbd2430efc8cfb8767737bafe1c1a707d025932596fc4f71",
+    "translated_value": "Indicador de subtítulos",
+    "ignore_warnings": false
+  },
+  "auto_playlists": {
+    "source_hash": "d4871dff77b173771ee2b0ca143a60d4761cd984c4fcfb2999d6192dbd98d579",
+    "translated_value": "Listas de reproducción automáticas",
+    "ignore_warnings": false
+  },
+  "auto_playlists_desc": {
+    "source_hash": "190164d1f07f49f1611f73c0b46335c7d66b3e9094f475df75ebf2af46882e8c",
+    "translated_value": "Configurar listas de reproducción dinámicas generadas por el sistema",
+    "ignore_warnings": false
+  },
+  "playlist_recently_added": {
+    "source_hash": "76ad8e11d3ba073a5c8210c0dd61c481bfaf34a6c766d3a71de719fc7f9a7c2f",
+    "translated_value": "Agregado recientemente",
+    "ignore_warnings": false
+  },
+  "playlist_recently_added_desc": {
+    "source_hash": "c6fcf95a7faf4a29e92b36ab9cc14848e98175dbfd909f78a29bfffd1bfd9e4f",
+    "translated_value": "Lista de reproducción dinámica de los archivos multimedia que acabas de agregar",
+    "ignore_warnings": false
+  },
+  "playlist_most_played": {
+    "source_hash": "68a80e80b8d5ad7f23cd3c45ab63ce52d917170d224113a0eec3f7802754d245",
+    "translated_value": "Los más reproducidos",
+    "ignore_warnings": false
+  },
+  "playlist_most_played_desc": {
+    "source_hash": "a2a07b42c6d2567992571b784af3006dfd911079b4fe3c49ee6c3afaef62da47",
+    "translated_value": "Lista de reproducción dinámica de tus archivos multimedia más vistos",
+    "ignore_warnings": false
+  },
+  "auto_playlist_badge": {
+    "source_hash": "0286249762f7c94349cdc0ba3bb2255baf9a80036e2193ead1d77696f888582f",
+    "translated_value": "Automático",
+    "ignore_warnings": false
+  },
+  "web_share_title": {
+    "source_hash": "1d3db2a3b63ca400ffcad493983986689644494c7e79c439128c4212fe76810d",
+    "translated_value": "Compartir en la web",
+    "ignore_warnings": false
+  },
+  "web_share_file": {
+    "source_hash": "3b9c358f36f0a31b6ad3e14f309c7cf198ac9246e8316f9ce543d5b19ac02b80",
+    "translated_value": "archivo",
+    "ignore_warnings": false
+  },
+  "web_share_files": {
+    "source_hash": "3d7db37d08f9140fd09f12b9621cd0954b6d56a9d2f357fb2c7f5d62636d2fd1",
+    "translated_value": "archivos",
+    "ignore_warnings": false
+  },
+  "web_share_enable_notifications_title": {
+    "source_hash": "87b9876704ed8c31d24cf89069a3cac5066193ccaebdf684706d0a475e080a8d",
+    "translated_value": "Habilitar notificaciones",
+    "ignore_warnings": false
+  },
+  "web_share_enable_notifications_desc": {
+    "source_hash": "57a3318fbc7e2cf08e85dfc70b1a8febe8b4169e1e3fa70412f84df3431edd16",
+    "translated_value": "Sigue compartiendo en segundo plano y vuelve a abrirlo cuando quieras",
+    "ignore_warnings": false
+  },
+  "web_share_allow": {
+    "source_hash": "e213c161d5cefa520c8dd4155c9569076d9a40406111465136a6f1b207045761",
+    "translated_value": "Permitir",
+    "ignore_warnings": false
+  },
+  "web_share_require_token_title": {
+    "source_hash": "d5a2e4e40c75d000c81926b6aa9e479af706ba03c684337c6eabead87db72b97",
+    "translated_value": "Se requiere un token de seguridad",
+    "ignore_warnings": false
+  },
+  "web_share_require_token_enabled_desc": {
+    "source_hash": "d59de3607f2421a99d4e5feb4023c6b9e969bc72a551b926c0c1d1e26448c4aa",
+    "translated_value": "Se requiere el token ?t= para ver los archivos",
+    "ignore_warnings": false
+  },
+  "web_share_require_token_disabled_desc": {
+    "source_hash": "08f8850db473fabc348fb31c1d61fc9d99c6188c164bc696d0014ddc51ebb976",
+    "translated_value": "Acceso libre (rápido y fácil)",
+    "ignore_warnings": false
+  },
+  "web_share_received_title": {
+    "source_hash": "8efe95d648fb153ceaef35e0d67ecb3841a1a5b5bd21c268e5928142b3560f0e",
+    "translated_value": "Recibido (%1$d)",
+    "ignore_warnings": false
+  },
+  "web_share_received_path": {
+    "source_hash": "ffa2e382b065631657a74aa3dc3d8c790a083ceec808f4008a034af8561edd89",
+    "translated_value": "Descargar/REX Player",
+    "ignore_warnings": false
+  },
+  "web_share_copy_link": {
+    "source_hash": "724e78a3254c899d16ef6324a7abc9a8f5240ffce8bff74976df397c68ce9d78",
+    "translated_value": "Copiar enlace",
+    "ignore_warnings": false
+  },
+  "web_share_link_copied": {
+    "source_hash": "e2a627b4134a5455218d4018fec6393c005ed0097d63e533d50ea350a1eab6c2",
+    "translated_value": "Enlace copiado al portapapeles",
+    "ignore_warnings": false
+  },
+  "web_share_step_2": {
+    "source_hash": "9dcad5b2c927540558d71fbc0f77749468e3d321d9e0f59b6a561a34679a71e0",
+    "translated_value": "Escanee el código QR o escriba la URL en cualquier navegador",
+    "ignore_warnings": false
+  },
+  "sort_order_az": {
+    "source_hash": "11508a93417cb949377fabc7e0e72ba19fdde6716457dac9b70fe0c6b0cb520f",
+    "translated_value": "A-Z",
+    "ignore_warnings": false
+  },
+  "sort_order_za": {
+    "source_hash": "e0d9d32bdacb12761e37f67bec3e7bbf518d81135fda97f82d31c3dac6d0e42f",
+    "translated_value": "Z-A",
+    "ignore_warnings": false
+  },
+  "sort_order_shortest": {
+    "source_hash": "3be807632d673d43c530cad23427dfd19fa1edbca5f148738a1e8ac943f126ef",
+    "translated_value": "El más corto",
+    "ignore_warnings": false
+  },
+  "sort_order_newest": {
+    "source_hash": "d15efa178cf65ae16596a270671aa320bc9d2a5f18d78ecc5d479f73b3ffd51e",
+    "translated_value": "Más recientes",
+    "ignore_warnings": false
+  },
+  "sort_order_asc_abbrev": {
+    "source_hash": "cddeba5cfc9a05ad4415f0d25b1c9be2d44103e5b12352a2a811f0c7ebffffe7",
+    "translated_value": "asc",
+    "ignore_warnings": false
+  },
+  "sort_order_desc_abbrev": {
+    "source_hash": "5c4419a6999d2a7a29e0e1d00876b4c5992d56d1dbc9a03ecc515eaa554b7f04",
+    "translated_value": "Desc",
+    "ignore_warnings": false
+  },
+  "view_mode": {
+    "source_hash": "955303856d4b689fdec870fb9ea0a00cf472ca1d4a050ad5a2e85d152c4f81fa",
+    "translated_value": "Modo de visualización",
+    "ignore_warnings": false
+  },
+  "view_mode_tree": {
+    "source_hash": "b85f5fabf97d3b18eab12b1746fcff04590986982ae5f205a171880c5c21202b",
+    "translated_value": "Árbol",
+    "ignore_warnings": false
+  },
+  "video_grid": {
+    "source_hash": "e700d109000f62d2b96c700024f58ae40f51c92757b5b9be212c0ed72ba7c126",
+    "translated_value": "Cuadrícula de videos",
+    "ignore_warnings": false
+  },
+  "web_share_qr_desc": {
+    "source_hash": "0aa0128597cbc9d57afb861dfd11ff6148f8112f4f4e571c759d116d8cd1de0f",
+    "translated_value": "Escanear código QR",
+    "ignore_warnings": false
+  },
+  "web_share_no_network": {
+    "source_hash": "1dd7eb726fa8ae8ba6573eaebb50fca694a8e2b3a893ab06aa703b61e526b14d",
+    "translated_value": "Activa el punto de acceso o conéctate a una red Wi-Fi para compartir",
+    "ignore_warnings": false
+  },
+  "web_share_step_1": {
+    "source_hash": "658bf8c02c5654fe6a6d608eb4c6a8d69754645efc82dc8119e71536df3c57de",
+    "translated_value": "Conecta el teléfono receptor a este punto de acceso o a la red Wi-Fi",
+    "ignore_warnings": false
+  },
+  "web_share_stop_sharing": {
+    "source_hash": "042afa22248968fdcaed8522959441cf87fb4ec09f8fcdf1359c1ba481a03b71",
+    "translated_value": "Dejar de compartir",
+    "ignore_warnings": false
+  },
+  "pref_player_gestures_pinch_to_resize_subtitle_title": {
+    "source_hash": "8aa6ef4821199a948f6d4d2856abbd21984f6b2326fcc12535e1b67bb5c52637",
+    "translated_value": "Pellizca el subtítulo para cambiar el tamaño",
+    "ignore_warnings": false
+  },
+  "pref_player_gestures_pinch_to_resize_subtitle_summary": {
+    "source_hash": "67ab02f77b796d8d4f6fb9848093f2464e00b30904144bd0f5f26eae31ab72ff",
+    "translated_value": "Pellizca con dos dedos el subtítulo para cambiar su tamaño. Al pellizcar en otra parte se amplía el vídeo.",
+    "ignore_warnings": false
+  },
+  "pref_player_remember_long_press_speed_reset": {
+    "source_hash": "bc5b45ae7b60692ade0bb26ebe5b6830f150d97134153e3c3091882eb72e7c25",
+    "translated_value": "Restablecer valores predeterminados",
+    "ignore_warnings": false
+  },
+  "pref_player_remember_long_press_speed_global": {
+    "source_hash": "d2df76f5d99a09aea520658cee2f6e4ed18db3a63860cc4e4b2c215f5c5ad287",
+    "translated_value": "Recuerda globalmente",
+    "ignore_warnings": false
+  },
+  "pref_player_remember_long_press_speed_per_video": {
+    "source_hash": "792533a32d1c937e5f31dea7af870ed3163f8fb3636c2b06de1c7b20436771cf",
+    "translated_value": "Recordar por video",
+    "ignore_warnings": false
+  },
+  "pref_gesture_screen_gestures_title": {
+    "source_hash": "8dd85a34935c3610aa28bdb8d7f4f91c111b7c20a5347a56eea632440c7f9689",
+    "translated_value": "Gestos en pantalla",
+    "ignore_warnings": false
+  },
+  "pref_gesture_double_tap_chapter_skip_title": {
+    "source_hash": "3bda3aec1bdc69b38a166a6fdd8612f849182421cc927a539400d8afe9da8d88",
+    "translated_value": "Toca dos veces el capítulo para saltar",
+    "ignore_warnings": false
+  },
+  "pref_gesture_double_tap_chapter_skip_summary": {
+    "source_hash": "2345e871cfbf5b284bd0ad0c565e428e647a332e7ce27e1c17cd53c69ab80554",
+    "translated_value": "Toca dos veces el botón de capítulo para pasar al siguiente capítulo",
+    "ignore_warnings": false
+  },
+  "pref_gesture_instant_controls_toggle_title": {
+    "source_hash": "bfec87939379c69e0dcaddd558a57c447de129aae18d7d203952e187af7ce9dc",
+    "translated_value": "Controles instantáneos",
+    "ignore_warnings": false
+  },
+  "pref_gesture_instant_controls_toggle_on_summary": {
+    "source_hash": "fa0812ec16171a44d5b820f1fdc42d86f4c3aaa9293264ccf9e322efbf5b47f9",
+    "translated_value": "Los controles aparecen en el momento en que tocas la pantalla. Pueden parpadear brevemente durante una búsqueda con doble toque.",
+    "ignore_warnings": false
+  },
+  "pref_gesture_instant_controls_toggle_off_summary": {
+    "source_hash": "7f3e38a6d9122bfef93ed55e53062971082a5ff1caeb1b14a15d654769e58800",
+    "translated_value": "Los controles esperan a que aparezca la ventana de doble toque, por lo que la búsqueda nunca los hace parpadear.",
+    "ignore_warnings": false
+  },
+  "subtitle_search_retry": {
+    "source_hash": "942087cc2d41e01304b7195558d093d10c72af8e838c7556d6a02d471ee71852",
+    "translated_value": "Reintentar",
+    "ignore_warnings": false
+  },
+  "subtitle_search_api_key_required_title": {
+    "source_hash": "3b855d546e918ef6af1a98c3fb1524f1614e182442aff02379da02787e1335c5",
+    "translated_value": "Se requiere una clave de API",
+    "ignore_warnings": false
+  },
+  "subtitle_search_api_key_required_summary": {
+    "source_hash": "33a8275fc55f8fd7dfc15bb03554ca0cf6f95fed42aee35fccd47be9e6082ed3",
+    "translated_value": "La búsqueda de subtítulos requiere una clave API gratuita de Wyzie. Agregala en Configuración › Subtítulos › Búsqueda de subtítulos.",
+    "ignore_warnings": false
+  },
+  "subtitle_search_rate_limited_title": {
+    "source_hash": "f5006e8afc6dd735c9ac824033f1e356530c37e67ec80f8208bac51d460563f6",
+    "translated_value": "Demasiadas búsquedas",
+    "ignore_warnings": false
+  },
+  "subtitle_search_rate_limited_summary": {
+    "source_hash": "80488668049c26bb4f03949bba0cc658b806b968d7fca3eed6121748f8640ab8",
+    "translated_value": "El servidor de subtítulos está limitando la frecuencia de las solicitudes. Espera un minuto antes de volver a intentarlo.",
+    "ignore_warnings": false
+  },
+  "subtitle_search_network_error_title": {
+    "source_hash": "299950ddfbc398e5f02c9b73c4efc6176b598a89e5bdc1cf8457177bbbed192f",
+    "translated_value": "No puedo acceder al servidor de subtítulos",
+    "ignore_warnings": false
+  },
+  "subtitle_search_network_error_summary": {
+    "source_hash": "176afd02072f8b0fe647ff9931fd76bae960430fe6aca8c64f7e7effda579c35",
+    "translated_value": "Verifique su conexión a Internet e inténtelo nuevamente.",
+    "ignore_warnings": false
+  },
+  "subtitle_search_failed_title": {
+    "source_hash": "e4a4f98d51899071545c126bb56db41f55249125e764e394c6b99282d4740616",
+    "translated_value": "No se encontraron subtítulos",
+    "ignore_warnings": false
+  },
+  "subtitle_search_failed_summary": {
+    "source_hash": "7708e161eb82d5b2a84af4a1cc1dc43c748bc3b66643a8042cecde10709a126c",
+    "translated_value": "Intenta escribir el título completo de la película o la serie, o elige el correcto de entre las sugerencias.",
+    "ignore_warnings": false
+  },
+  "pref_advanced_clear_fonts_failed": {
+    "source_hash": "c63c69f29b6da85c6175912d66eb4556c6896022ff07cb10c97ffb198459eeba",
+    "translated_value": "No se pudieron borrar las fuentes almacenadas en la caché",
+    "ignore_warnings": false
+  },
+  "player_sheets_sub_typography_add_font_file": {
+    "source_hash": "22810166f0fd8c7d8809c8543078bf6551dd8364c1c0a7b15b54114ed7d4cac5",
+    "translated_value": "Agregar archivo de fuente",
+    "ignore_warnings": false
+  },
+  "fonts_result_added": {
+    "source_hash": "eecc33a870b5e0382db8247073f483bedd8db25aaaf4fcc89aa88adbfca0f53a",
+    "translated_value": "%1$d agregado",
+    "ignore_warnings": false
+  },
+  "fonts_result_existing": {
+    "source_hash": "8690ab6faa199ce9f18c286bbee9502c176b3b6916a57d8133c46a9168cdefb4",
+    "translated_value": "%1$d ya está instalado",
+    "ignore_warnings": false
+  },
+  "fonts_result_failed": {
+    "source_hash": "fbee9248beaab06d6103be51abdb9faf6875a53ef9b782aeedef3c3081648b42",
+    "translated_value": "No se pudo agregar %1$d (fuente no válida o error de almacenamiento)",
+    "ignore_warnings": false
+  },
+  "file_picker_import_selected": {
+    "source_hash": "38b53a8ecb1783ef17e9ae8fa1296eff7a3942721530f66992ba66bcc451c082",
+    "translated_value": "Importar (%1$d)",
+    "ignore_warnings": false
+  },
+  "file_picker_clear_selection": {
+    "source_hash": "83b12c2216efb4fdc924e1deb5182e905e4926ed0c1c324d467107f46d5a26a9",
+    "translated_value": "Borrar",
+    "ignore_warnings": false
+  },
+  "fonts_result_limit": {
+    "source_hash": "82ab07cc5e2436bc5e98ceb8b345e41f71c4e9ae444a8b5cb1150082f0b69100",
+    "translated_value": "%1$d omitidos (se ha alcanzado el límite de tamaño del lote)",
+    "ignore_warnings": false
+  },
+  "pref_player_speed_adjusted_remaining_title": {
+    "source_hash": "2af8c515527b96e2ea4ac7e4e6671672bf29c93a0b2b9103dd0e7d652483884e",
+    "translated_value": "Tiempo restante basado en la velocidad",
+    "ignore_warnings": false
+  },
+  "pref_player_speed_adjusted_remaining_summary": {
+    "source_hash": "41b6330f0472d39f63132d71f5233545c7a710c5acd72c68e20a41d44b87e3c9",
+    "translated_value": "Ajusta el tiempo restante según la velocidad de reproducción (un video de 2 minutos a 2x muestra que queda 1 minuto)",
+    "ignore_warnings": false
+  },
+  "pref_appearance_hide_play_fab_show_in_header_title": {
+    "source_hash": "7c0182761c356111cf45a4eef8145e80be1d3ac958c61b03116d16c7ec044593",
+    "translated_value": "Mostrar el botón de reproducción en el encabezado",
+    "ignore_warnings": false
+  },
+  "pref_appearance_hide_play_fab_show_in_header_summary": {
+    "source_hash": "bc1717a8c41c5acd5fdc3a98d6586b9b495cedc10308252a73c25dff450982b0",
+    "translated_value": "Ocultar el botón de reproducción flotante y mostrar, en su lugar, un ícono de reproducción en la barra superior",
+    "ignore_warnings": false
+  },
+  "pref_flatten_folders_title": {
+    "source_hash": "8262022c3108cb0390ebacb8f38499f2b16cff47c23d43b90137353ec9a84e3a",
+    "translated_value": "Aplanar carpetas en la vista de árbol",
+    "ignore_warnings": false
+  },
+  "pref_flatten_folders_summary": {
+    "source_hash": "c6109a9de5b26db859e1727bf4b4ca6cbd6fe379484a8a061dee6bc5567edb0f",
+    "translated_value": "Ocultar las carpetas sin archivos multimedia cuando solo conduzcan a una única carpeta de archivos multimedia",
+    "ignore_warnings": false
+  },
+  "media_info_date_added": {
+    "source_hash": "3321b9f6e65c542a423a049278597337af3e485c1badd1a8210c1326024ffb68",
+    "translated_value": "Fecha agregada",
+    "ignore_warnings": false
+  },
+  "media_info_date_modified": {
+    "source_hash": "eb5e7a5e3d6890dcf14dc744427076a3dce87b48f7c19dd760a39238f99d708e",
+    "translated_value": "Fecha de modificación",
+    "ignore_warnings": false
+  },
+  "network_status_connected": {
+    "source_hash": "22965568d22a14ee17af055d2870b50afcfe9fd94a83eec3196e266932297bb2",
+    "translated_value": "Conectado",
+    "ignore_warnings": false
+  },
+  "network_status_offline": {
+    "source_hash": "a1794783aab72d205dc532b1170d1be63ebdce8816b57c21acb451c15dab969a",
+    "translated_value": "Sin conexión",
+    "ignore_warnings": false
+  },
+  "pin_to_top": {
+    "source_hash": "e961fa7ba88517f8d1c747778c046179ff6972e4ce3bfbaad617b88f09bab5ea",
+    "translated_value": "Fijar arriba",
+    "ignore_warnings": false
+  },
+  "unpin_from_top": {
+    "source_hash": "ee3c716130546a45492c899f7486b67f880e5631a2b8b8065bb16be9956d0b43",
+    "translated_value": "Desanclar",
+    "ignore_warnings": false
+  },
+  "pinned_badge": {
+    "source_hash": "f20c879465551f0d1457a13d4390d0f1ece456b115d75463169c5d55341b9b1e",
+    "translated_value": "Fijado",
+    "ignore_warnings": false
+  },
+  "pref_pins_isolate_title": {
+    "source_hash": "864a132f74091241d95abb80f34ca64ee824ac7f935b0f77e8e3dd08f1ebd4f0",
+    "translated_value": "Pines distintos por vista",
+    "ignore_warnings": false
+  },
+  "pref_pins_isolate_summary": {
+    "source_hash": "ab9b48bcbea36ea7693e7cc77422b187200b45da1d18e1fc2275c0c84a9a0046",
+    "translated_value": "Mantén un conjunto separado de carpetas y archivos fijados para la vista de árbol y la vista de carpetas. Cuando están desactivadas, ambas vistas comparten los mismos elementos fijados.",
+    "ignore_warnings": false
+  },
+  "update_whats_changed": {
+    "source_hash": "814a49660ff756302fb6def8d8d4e077883a474b646f9527bcd5068139c18d57",
+    "translated_value": "¿Qué ha cambiado?",
+    "ignore_warnings": false
+  },
+  "update_more_commits": {
+    "source_hash": "f885a6a21e475d7e0997d057102691012cc73f0549ad681b3578c6e8260e2f18",
+    "translated_value": "…y %1$d confirmaciones más (solo se muestran las últimas 20)",
+    "ignore_warnings": false
+  },
+  "permission_settings_unavailable": {
+    "source_hash": "6a1dd485ed4743d674556910d128a88b20e48e58f2fe1d4399a1fe0764aed85c",
+    "translated_value": "No se pudieron abrir las configuraciones del sistema en este dispositivo. Por favor, otorga manualmente a REX Player «Acceso a todos los archivos» en Configuración → Aplicaciones.",
+    "ignore_warnings": false
+  },
+  "bookmarks": {
+    "source_hash": "96316f0f6404dbe1655965995c00874f695fc1a4332bb8edf77c9821db111b0b",
+    "translated_value": "Marcadores",
+    "ignore_warnings": false
+  },
+  "bookmark_add": {
+    "source_hash": "3c42bd1211c20630abcff438718190ff0efb116dd535c61a1818ba48b9e4fd0f",
+    "translated_value": "Añadir marcador aquí",
+    "ignore_warnings": false
+  },
+  "bookmark_added": {
+    "source_hash": "fad969240dc21472ecd69b221975d5847d35f0e4ca4e1076506272c288f08a7c",
+    "translated_value": "Marcador agregado",
+    "ignore_warnings": false
+  },
+  "bookmark_exists": {
+    "source_hash": "04e14b4e82cec10f820f45850c90b86aa6caa0dfd4ed03ce4a2c365709f54564",
+    "translated_value": "Ya existe un marcador aquí.",
+    "ignore_warnings": false
+  },
+  "bookmark_default_title": {
+    "source_hash": "67f5f3978dbb2a19e7263573113fd9cafcb91f85e828f73ab25d461089cde4b9",
+    "translated_value": "Marcador en %1$s",
+    "ignore_warnings": false
+  },
+  "bookmark_rename": {
+    "source_hash": "3064d79a295cefe4b384b8fe5cb29fd6b06d7eb1ad94b8895f4148039d06b330",
+    "translated_value": "Renombrar",
+    "ignore_warnings": false
+  },
+  "bookmark_delete": {
+    "source_hash": "e2d0a54968ead24efc0dffa6ac78fc606dceec34a0f586177a74a54cc2272cf8",
+    "translated_value": "Borrar",
+    "ignore_warnings": false
+  },
+  "bookmark_rename_title": {
+    "source_hash": "fc90d783f9d28502de63f9f269e84d9cbc67f352a02da59c650ebb6e3fdc0751",
+    "translated_value": "Nombre del marcador",
+    "ignore_warnings": false
+  },
+  "bookmark_deleted": {
+    "source_hash": "8a82bb0e5a57d083fcfd71b998084db04906b80d2bcf9cb7bce1b14df7e65cff",
+    "translated_value": "Marcador eliminado",
+    "ignore_warnings": false
+  },
+  "bookmark_saved": {
+    "source_hash": "8b4ef0387314f4695f59eb0776809a602df03a92c07559c694b1838082ffba8b",
+    "translated_value": "Marcador renombrado",
+    "ignore_warnings": false
+  },
+  "bookmark_needs_media": {
+    "source_hash": "16c9ee210898ba5317ffaf8788839114b92b2f1a5708378d8a1ff9156c8f7c59",
+    "translated_value": "El marcador necesita un video cargado",
+    "ignore_warnings": false
+  },
+  "pref_playback_controls_position_title": {
+    "source_hash": "861f91d7e073fe4bfb186c3e398c1eae7b673f0ad2bd4ece72944c8d9584c48b",
+    "translated_value": "Posición de los controles de reproducción",
+    "ignore_warnings": false
+  },
+  "pref_playback_controls_position_summary": {
+    "source_hash": "0fcde7b0ada1ffd3dd8dab1ba9f7152ce9c75c4be2fed42950bacaa183bc7558",
+    "translated_value": "Coloque los controles de reproducción en el centro o en la barra inferior.",
+    "ignore_warnings": false
+  },
+  "pref_playback_controls_position_center": {
+    "source_hash": "b08c49dc4893a5c63e7240a078bcdc51d11265f7e2a635267388d14984e8bfee",
+    "translated_value": "Pantalla central",
+    "ignore_warnings": false
+  },
+  "pref_playback_controls_position_bottom": {
+    "source_hash": "4da0e3b1fe6a86a6b8889eb9aff151ab1112c937fd3d4b2e1209bddd5c732010",
+    "translated_value": "barra inferior",
+    "ignore_warnings": false
+  },
+  "pref_playback_controls_position_hide": {
+    "source_hash": "7e6fefff0f0aeb6ca93086d3855d0406bdd0ee53b56771f8c794cf07af6598b7",
+    "translated_value": "Oculto",
+    "ignore_warnings": false
+  },
+  "network_clear_all_links": {
+    "source_hash": "29a390f9237e3c84e5641785eca25199620e53f7b6f4b9d843b23dcb5c12904f",
+    "translated_value": "Borrar todo",
+    "ignore_warnings": false
+  },
+  "network_stream_link_hint": {
+    "source_hash": "a237bf5e34c2624c73c6020ab46622c059092d5d76e2361a0e678c0bde825d25",
+    "translated_value": "Escribe o pega una URL",
+    "ignore_warnings": false
+  },
+  "pref_player_pip_on_home": {
+    "source_hash": "40547b268a847ecb4916508ddc4ce08666f5b1487a8c0611734e6ab89190273f",
+    "translated_value": "PiP en el Inicio",
+    "ignore_warnings": false
+  },
+  "pref_player_pip_on_home_summary": {
+    "source_hash": "ded73da4366d0fce44a174f4351addd8c4c6415a127b845fc4ac5526f28fd70b",
+    "translated_value": "Ingrese PiP solo al presionar Inicio, Atrás cierra el reproductor",
+    "ignore_warnings": false
+  },
+  "pref_custom_lua_disabled_toast": {
+    "source_hash": "70e01f7be872a8e059f0a79050881728c5a0be4a8012e2d591dc290a0f81ab25",
+    "translated_value": "Activa primero los scripts de Lua en la sección Avanzado",
+    "ignore_warnings": false
+  },
+  "field_file_extension": {
+    "source_hash": "2c10abe777d88039b2d78b7af37cd3acb0fa6832cf14abd2021d142e03d86c69",
+    "translated_value": "Extensión de archivo",
+    "ignore_warnings": false
+  },
+  "playlist_title": {
+    "source_hash": "7af36c508516cf272af6f3f98b4977910b0efd7b2a5ac5976ff2a0fbf9771113",
+    "translated_value": "Lista de reproducción",
+    "ignore_warnings": false
   }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,8 +28,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AccountTree
@@ -41,6 +40,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
@@ -59,6 +59,10 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
@@ -101,6 +105,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.util.Log
 import xyz.mpv.rex.domain.browser.FileSystemItem
+import xyz.mpv.rex.domain.pinned.PinScope
 import xyz.mpv.rex.domain.media.model.VideoFolder
 import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.BrowserPreferences
@@ -116,9 +121,12 @@ import xyz.mpv.rex.repository.MediaFileRepository
 import xyz.mpv.rex.presentation.Screen
 import xyz.mpv.rex.presentation.components.pullrefresh.PullRefreshBox
 import xyz.mpv.rex.ui.browser.LocalNavigationBarHeight
+import xyz.mpv.rex.ui.browser.LocalMiniPlayerActive
 import xyz.mpv.rex.ui.browser.cards.FolderCard
 import xyz.mpv.rex.ui.browser.cards.VideoCard
+import xyz.mpv.rex.ui.browser.components.rememberHeaderNestedScroll
 import xyz.mpv.rex.ui.browser.components.BrowserTopBar
+import xyz.mpv.rex.ui.browser.components.ContentSurfaceContainer
 import xyz.mpv.rex.ui.browser.components.UnifiedExplorerContent
 import xyz.mpv.rex.ui.browser.components.SelectionOverflowAction
 import xyz.mpv.rex.ui.browser.dialogs.DeleteConfirmationDialog
@@ -143,16 +151,16 @@ import xyz.mpv.rex.ui.utils.LocalBackStack
 import xyz.mpv.rex.utils.history.RecentlyPlayedOps
 import xyz.mpv.rex.utils.media.MediaUtils
 import xyz.mpv.rex.utils.permission.PermissionUtils
+import xyz.mpv.rex.utils.sort.PinnedSortUtils
 import xyz.mpv.rex.utils.sort.SortUtils
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import my.nanihadesuka.compose.LazyColumnScrollbar
-import my.nanihadesuka.compose.LazyVerticalGridScrollbar
-import my.nanihadesuka.compose.ScrollbarSettings
+
 import org.koin.compose.koinInject
 import java.io.File
+import xyz.mpv.rex.ui.motion.RexMotion
 
 @Serializable
 object FolderListScreen : Screen {
@@ -194,6 +202,14 @@ object FolderListScreen : Screen {
     val gesturePreferences = koinInject<GesturePreferences>()
     val foldersPreferences = koinInject<FoldersPreferences>()
     val advancedPreferences = koinInject<xyz.mpv.rex.preferences.AdvancedPreferences>()
+    val appearancePreferences = koinInject<AppearancePreferences>()
+    val hidePlayFabShowInHeader by appearancePreferences.hidePlayFabShowInHeader.collectAsState()
+
+    // Pinned folders (issue #466), scoped to the album view so tree-view pins
+    // don't flood this list when isolation is enabled.
+    val pinnedItemRepository = koinInject<xyz.mpv.rex.domain.pinned.PinnedItemRepository>()
+    val pinnedPaths by pinnedItemRepository.pinnedPaths(PinScope.ALBUM)
+      .collectAsState(initial = pinnedItemRepository.getPinnedPaths(PinScope.ALBUM))
 
     // State collection
     val videoFolders by viewModel.videoFolders.collectAsState()
@@ -217,6 +233,7 @@ object FolderListScreen : Screen {
     val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
     val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
     val enableRecentlyPlayed by advancedPreferences.enableRecentlyPlayed.collectAsState()
+    val showAudioFiles by browserPreferences.showAudioFiles.collectAsState()
     val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
 
     // UI state - use standalone states to avoid scroll issues with predictive back gesture
@@ -228,8 +245,10 @@ object FolderListScreen : Screen {
     val hasGridAutoScrolled = rememberSaveable(inputs = arrayOf(recentlyPlayedFilePath ?: "")) { mutableStateOf(false) }
 
     // Sorting and filtering
-    val sortedFolders = remember(videoFolders, folderSortType, folderSortOrder) {
-      SortUtils.sortFolders(videoFolders, folderSortType, folderSortOrder)
+    val sortedFolders = remember(videoFolders, folderSortType, folderSortOrder, showAudioFiles, pinnedPaths) {
+      val sorted = SortUtils.sortFolders(videoFolders, folderSortType, folderSortOrder, showAudioFiles)
+      // Pinned folders come first, in pin order (issue #466).
+      PinnedSortUtils.sortPinnedFirst(sorted, pinnedPaths) { it.path }
     }
 
     val initialListIndex = if (rememberedListIndex.intValue > 0) {
@@ -321,50 +340,20 @@ object FolderListScreen : Screen {
     val showLinkDialog = remember { mutableStateOf(false) }
     var showMarkAsSheet by remember { mutableStateOf(false) }
     val folderPickerOpen = rememberSaveable { mutableStateOf(false) }
-    val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
     val progressDialogOpen = rememberSaveable { mutableStateOf(false) }
+    val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
     var renameDialogOpen by rememberSaveable { mutableStateOf(false) }
-    val operationProgress by CopyPasteOps.operationProgress.collectAsState()
-
-    // Search state
     var folderSelectionInfo by remember { mutableStateOf<Triple<Int, Long, Long>?>(null) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isSearching by rememberSaveable { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf<List<FileSystemItem>>(emptyList()) }
-    var isSearchLoading by remember { mutableStateOf(false) }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
-
-    // Search logic
-    LaunchedEffect(searchQuery, isSearching) {
-      if (isSearching && searchQuery.isNotBlank()) {
-        isSearchLoading = true
-        try {
-          val results = searchFoldersAndVideos(context, searchQuery)
-          searchResults = results
-        } catch (e: Exception) {
-          Log.e("FolderListScreen", "Error during search", e)
-          searchResults = emptyList()
-        } finally {
-          isSearchLoading = false
-        }
-      } else {
-        searchResults = emptyList()
-        isSearchLoading = false
-      }
-    }
-
-    // Auto-focus search input when search is opened
-    LaunchedEffect(isSearching) {
-      if (isSearching) {
-        focusRequester.requestFocus()
-        keyboardController?.show()
-      }
-    }
-
+    val operationProgress by CopyPasteOps.operationProgress.collectAsState()
     // FAB state
     val isFabVisible = remember { mutableStateOf(true) }
     val isFabExpanded = remember { mutableStateOf(false) }
+    val isMiniPlayerActive = LocalMiniPlayerActive.current
+    LaunchedEffect(isMiniPlayerActive) {
+      if (isMiniPlayerActive) {
+        isFabExpanded.value = false
+      }
+    }
 
     // File picker
     val filePicker = rememberLauncherForActivityResult(
@@ -447,15 +436,11 @@ object FolderListScreen : Screen {
     val isGridScrolled = remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 } }
     val isScrolled = if (mediaLayoutMode == MediaLayoutMode.GRID) isGridScrolled.value else isListScrolled.value
     
-    val shouldHandleBack = selectionManager.isInSelectionMode || isSearching || isFabExpanded.value || isScrolled
+    val shouldHandleBack = selectionManager.isInSelectionMode || isFabExpanded.value || isScrolled
     androidx.activity.compose.BackHandler(enabled = shouldHandleBack) {
       when {
         isFabExpanded.value -> isFabExpanded.value = false
         selectionManager.isInSelectionMode -> selectionManager.clear()
-        isSearching -> {
-          isSearching = false
-          searchQuery = ""
-        }
         isScrolled -> {
           coroutineScope.launch {
             if (mediaLayoutMode == MediaLayoutMode.GRID) {
@@ -477,61 +462,45 @@ object FolderListScreen : Screen {
       onExpandedChange = { isFabExpanded.value = it },
     )
 
+    val topAppBarState = rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topAppBarState)
+
     Scaffold(
+      modifier = Modifier.nestedScroll(rememberHeaderNestedScroll(scrollBehavior)),
+      // The content below reads `LocalNavigationBarHeight`, which already carries the device
+      // navigation bar inset. Leaving Scaffold's default insets on would apply that inset twice
+      // and lift the content sheet off the bottom bar, hiding its rounded bottom corners.
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      containerColor = if (MaterialTheme.colorScheme.background == androidx.compose.ui.graphics.Color.Black) {
+        androidx.compose.ui.graphics.Color.Black
+      } else {
+        MaterialTheme.colorScheme.surfaceContainer
+      },
       topBar = {
-        if (isSearching) {
-          SearchBar(
-            inputField = {
-              SearchBarDefaults.InputField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onSearch = { },
-                expanded = false,
-                onExpandedChange = { },
-                placeholder = { Text(stringResource(R.string.search_folders_and_videos), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.search_empty_title),
-                  )
-                },
-                trailingIcon = {
-                  IconButton(
-                    onClick = {
-                      isSearching = false
-                      searchQuery = ""
-                    },
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.Close,
-                      contentDescription = stringResource(R.string.generic_cancel),
-                    )
+        BrowserTopBar(
+          title = stringResource(xyz.mpv.rex.R.string.app_name),
+          scrollBehavior = scrollBehavior,
+          isInSelectionMode = selectionManager.isInSelectionMode,
+          selectedCount = selectionManager.selectedCount,
+          totalCount = videoFolders.size,
+          onBackClick = null,
+          isHomeScreen = true,
+          onCancelSelection = { selectionManager.clear() },
+          onSortClick = { sortDialogOpen.value = true },
+          onSearchClick = { backstack.add(xyz.mpv.rex.ui.browser.search.SearchScreen()) },
+            normalPlayClick = if (hidePlayFabShowInHeader) {
+              {
+                coroutineScope.launch {
+                  val recentlyPlayedVideos = RecentlyPlayedOps.getRecentlyPlayed(limit = 1)
+                  val lastPlayed = recentlyPlayedVideos.firstOrNull()
+                  if (lastPlayed != null) {
+                    MediaUtils.playFile(lastPlayed.filePath, context, "recently_played_button")
+                  } else {
+                    Toast.makeText(context, context.getString(R.string.no_recently_played_videos), Toast.LENGTH_SHORT).show()
                   }
-                },
-                modifier = Modifier.focusRequester(focusRequester),
-              )
-            },
-            expanded = false,
-            onExpandedChange = { },
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-          ) {
-            // Empty content for SearchBar
-          }
-        } else {
-          BrowserTopBar(
-            title = stringResource(xyz.mpv.rex.R.string.app_name),
-            isInSelectionMode = selectionManager.isInSelectionMode,
-            selectedCount = selectionManager.selectedCount,
-            totalCount = videoFolders.size,
-            onBackClick = null,
-            isHomeScreen = true,
-            onCancelSelection = { selectionManager.clear() },
-            onSortClick = { sortDialogOpen.value = true },
-            onSearchClick = { isSearching = !isSearching },
+                }
+              }
+            } else null,
             onSettingsClick = {
               backstack.add(xyz.mpv.rex.ui.preferences.PreferencesScreen)
             },
@@ -541,8 +510,8 @@ object FolderListScreen : Screen {
               val selected = selectionManager.getSelectedItems()
               folderSelectionInfo = Triple(
                 selected.size,
-                selected.sumOf { it.totalSize },
-                selected.sumOf { it.totalDuration },
+                selected.sumOf { it.activeSize(showAudioFiles) },
+                selected.sumOf { it.activeDuration(showAudioFiles) },
               )
             },
             onPlayClick = {
@@ -550,6 +519,9 @@ object FolderListScreen : Screen {
                 val selectedIds = selectionManager.getSelectedItems().map { it.bucketId }.toSet()
                 val allVideos = xyz.mpv.rex.repository.MediaFileRepository
                   .getVideosForBuckets(context, selectedIds)
+                  .let { videos ->
+                    if (!showAudioFiles) videos.filter { !it.isAudio } else videos
+                  }
                 if (allVideos.isNotEmpty()) {
                   if (allVideos.size == 1) {
                     MediaUtils.playFile(allVideos.first(), context)
@@ -563,8 +535,8 @@ object FolderListScreen : Screen {
             onSelectAll = { selectionManager.selectAll() },
             onInvertSelection = { selectionManager.invertSelection() },
             onDeselectAll = { selectionManager.clear() },
-            selectionOverflowActions = listOf(
-              SelectionOverflowAction(
+            selectionOverflowActions = buildList {
+              add(SelectionOverflowAction(
                 icon = Icons.Filled.Share,
                 label = stringResource(R.string.generic_share),
                 onClick = {
@@ -572,13 +544,16 @@ object FolderListScreen : Screen {
                     val selectedIds = selectionManager.getSelectedItems().map { it.bucketId }.toSet()
                     val allVideos = xyz.mpv.rex.repository.MediaFileRepository
                       .getVideosForBuckets(context, selectedIds)
+                      .let { videos ->
+                        if (!showAudioFiles) videos.filter { !it.isAudio } else videos
+                      }
                     if (allVideos.isNotEmpty()) {
                       MediaUtils.shareVideos(context, allVideos)
                     }
                   }
                 },
-              ),
-              SelectionOverflowAction(
+              ))
+              add(SelectionOverflowAction(
                 icon = Icons.Filled.Block,
                 label = stringResource(R.string.pref_folders_blacklist),
                 onClick = {
@@ -596,8 +571,8 @@ object FolderListScreen : Screen {
                     ).show()
                   }
                 },
-              ),
-              SelectionOverflowAction(
+              ))
+              add(SelectionOverflowAction(
                 icon = Icons.Filled.ContentCopy,
                 label = stringResource(R.string.copy_folder_path),
                 onClick = {
@@ -608,14 +583,33 @@ object FolderListScreen : Screen {
                     Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
                   }
                 }
-              ),
-            ),
+              ))
+              // Pin / unpin the selected folders to the top of the list (issue #466).
+              val pinPaths = selectionManager.getSelectedItems().map { it.path }.filter { it.isNotBlank() }
+              if (pinPaths.isNotEmpty()) {
+                val allPinned = pinPaths.all { it in pinnedPaths.toSet() }
+                add(SelectionOverflowAction(
+                  icon = Icons.Filled.PushPin,
+                  label = stringResource(if (allPinned) R.string.unpin_from_top else R.string.pin_to_top),
+                  onClick = {
+                    coroutineScope.launch {
+                      if (allPinned) {
+                        pinnedItemRepository.unpinAll(PinScope.ALBUM, pinPaths)
+                      } else {
+                        pinnedItemRepository.pinAll(PinScope.ALBUM, pinPaths)
+                      }
+                      selectionManager.clear()
+                    }
+                  },
+                ))
+              }
+            },
           )
-        }
-      },
+        },
       floatingActionButton = {
+        if (!hidePlayFabShowInHeader && !isMiniPlayerActive) {
         FloatingActionButtonMenu(
-          modifier = Modifier.padding(bottom = navigationBarHeight + 8.dp),
+          modifier = Modifier.padding(bottom = (navigationBarHeight - 4.dp).coerceAtLeast(0.dp)),
           expanded = isFabExpanded.value,
           button = {
             TooltipBox(
@@ -717,36 +711,12 @@ object FolderListScreen : Screen {
             text = { Text(text = "Open Link") },
           )
         }
+        }
       },
     ) { padding ->
-      Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+      Box(modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
         when (permissionState.status) {
           PermissionStatus.Granted -> {
-            if (isSearching) {
-              UnifiedExplorerContent(
-                items = searchResults,
-                isLoading = isSearchLoading,
-                uiSettings = uiSettings,
-                isSelected = { false },
-                onClick = { item ->
-                  when (item) {
-                    is FileSystemItem.Folder -> {
-                      backstack.add(xyz.mpv.rex.ui.browser.videolist.VideoListScreen(item.path, item.name))
-                    }
-                    is FileSystemItem.VideoFile -> {
-                      MediaUtils.playFile(item.video, context)
-                    }
-                  }
-                },
-                onLongClick = {},
-                onToggleSelection = {},
-                emptyTitle = if (searchQuery.isBlank()) stringResource(R.string.search_empty_title) else stringResource(R.string.search_no_results_title),
-                emptyMessage = if (searchQuery.isBlank()) stringResource(R.string.search_empty_message) else stringResource(R.string.search_no_results_message),
-                emptyIcon = Icons.Filled.Search,
-                showSections = true,
-              )
-            } else {
-
             FolderListContent(
               folders = filteredFolders,
               foldersWithNewCount = foldersWithNewCount,
@@ -779,8 +749,9 @@ object FolderListScreen : Screen {
                 selectionManager.handleLongClick(folder)
               },
               scrollTriggerKey = "${folderSortType.name}:${folderSortOrder.name}",
+              pinnedPaths = pinnedPaths,
+              headerScrollState = topAppBarState,
             )
-            }
           }
 
           is PermissionStatus.Denied -> {
@@ -815,14 +786,8 @@ object FolderListScreen : Screen {
       Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
           visible = selectionManager.isInSelectionMode,
-          enter = slideInVertically(
-            animationSpec = tween(durationMillis = 200),
-            initialOffsetY = { fullHeight -> fullHeight },
-          ),
-          exit = slideOutVertically(
-            animationSpec = tween(durationMillis = 200),
-            targetOffsetY = { fullHeight -> fullHeight },
-          ),
+          enter = RexMotion.dockEnter(LocalContext.current),
+          exit = RexMotion.dockExit(LocalContext.current),
           modifier = Modifier.align(Alignment.BottomCenter),
         ) {
           BrowserBottomBar(
@@ -869,6 +834,7 @@ object FolderListScreen : Screen {
                   fileName = video.displayName,
                   duration = video.duration,
                   state = state,
+                  fileSize = video.size,
                 )
               }
             }
@@ -1009,13 +975,16 @@ private fun FolderListContent(
   onFolderClick: (VideoFolder) -> Unit,
   onFolderLongClick: (VideoFolder) -> Unit,
   scrollTriggerKey: Any? = null,
+  pinnedPaths: List<String> = emptyList(),
+  headerScrollState: TopAppBarState? = null,
 ) {
   val showLoading = isLoading && !hasCompletedInitialLoad
 
-  Box(modifier = Modifier.fillMaxSize()) {
+  ContentSurfaceContainer(navigationBarHeight = navigationBarHeight) {
     UnifiedExplorerContent(
       items = folders,
-      isLoading = showLoading,
+      isLoading = isLoading,
+      hasLoaded = hasCompletedInitialLoad,
       uiSettings = uiSettings,
       isSelected = { selectionManager.isSelected(it) },
       onClick = { onFolderClick(it) },
@@ -1025,6 +994,7 @@ private fun FolderListContent(
       emptyMessage = stringResource(R.string.no_video_folders_found_desc),
       isRefreshing = isRefreshing,
       onRefresh = onRefresh,
+      headerScrollState = headerScrollState,
       isInSelectionMode = selectionManager.isInSelectionMode,
       recentlyPlayedFilePath = recentlyPlayedFilePath,
       recentlyPlayedFilePaths = recentlyPlayedFilePaths,
@@ -1035,221 +1005,8 @@ private fun FolderListContent(
       gridState = gridState,
       scrollTriggerKey = scrollTriggerKey,
       gridColumns = folderGridColumns,
+      pinnedPaths = pinnedPaths,
+      useContentSurface = true,
     )
   }
-}
-
-@Composable
-private fun GridContent(
-  folders: List<VideoFolder>,
-  foldersWithNewCount: List<xyz.mpv.rex.ui.browser.folderlist.FolderWithNewCount>,
-  uiSettings: UiSettings,
-  recentlyPlayedFilePath: String?,
-  playedFolderPaths: Set<String>,
-  folderGridColumns: Int,
-  tapThumbnailToSelect: Boolean,
-  navigationBarHeight: androidx.compose.ui.unit.Dp,
-  gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
-  scrollbarAlpha: Float,
-  selectionManager: xyz.mpv.rex.ui.browser.selection.SelectionManager<VideoFolder, String>,
-  onFolderClick: (VideoFolder) -> Unit,
-  onFolderLongClick: (VideoFolder) -> Unit,
-) {
-  Box(modifier = Modifier.fillMaxSize()) {
-    LazyVerticalGrid(
-      columns = GridCells.Fixed(folderGridColumns),
-      state = gridState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(
-        start = if (folderGridColumns == 1) 20.dp else 8.dp,
-        end = if (folderGridColumns == 1) 20.dp else 8.dp,
-        top = if (folderGridColumns == 1) 20.dp else 8.dp,
-        bottom = navigationBarHeight
-      ),
-      horizontalArrangement = Arrangement.spacedBy(if (folderGridColumns == 1) 0.dp else 4.dp),
-      verticalArrangement = Arrangement.spacedBy(if (folderGridColumns == 1) 20.dp else 4.dp),
-    ) {
-      items(folders.size) { index ->
-        val folder = folders[index]
-        val isRecentlyPlayed = recentlyPlayedFilePath?.let {
-          java.io.File(it).parent == folder.path
-        } ?: false
-        val isNeverPlayed = folder.path !in playedFolderPaths
-        val newCount = foldersWithNewCount
-          .find { it.folder.bucketId == folder.bucketId }
-          ?.newVideoCount ?: 0
-
-        FolderCard(
-          folder = folder,
-          uiSettings = uiSettings,
-          isSelected = selectionManager.isSelected(folder),
-          isRecentlyPlayed = isRecentlyPlayed,
-          isNeverPlayed = isNeverPlayed,
-          isWatched = (folder.videoCount > 0 || folder.audioCount > 0) && folder.unwatchedVideoCount == 0,
-          onClick = { onFolderClick(folder) },
-          onLongClick = { onFolderLongClick(folder) },
-          onThumbClick = if (tapThumbnailToSelect && !selectionManager.isInSelectionMode) {
-            { onFolderLongClick(folder) }
-          } else null,
-          newVideoCount = newCount,
-          isGridMode = true,
-          gridColumns = folderGridColumns,
-        )
-      }
-    }
-
-    // Scrollbar with bottom padding
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(bottom = navigationBarHeight)
-    ) {
-      LazyVerticalGridScrollbar(
-        state = gridState,
-        settings = ScrollbarSettings(
-          thumbUnselectedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f * scrollbarAlpha),
-          thumbSelectedColor = MaterialTheme.colorScheme.primary.copy(alpha = scrollbarAlpha),
-        ),
-      ) {
-        // Empty content - scrollbar only
-      }
-    }
-  }
-}
-
-@Composable
-private fun ListContent(
-  folders: List<VideoFolder>,
-  foldersWithNewCount: List<FolderWithNewCount>,
-  uiSettings: UiSettings,
-  recentlyPlayedFilePath: String?,
-  playedFolderPaths: Set<String>,
-  tapThumbnailToSelect: Boolean,
-  navigationBarHeight: androidx.compose.ui.unit.Dp,
-  listState: LazyListState,
-  scrollbarAlpha: Float,
-  selectionManager: xyz.mpv.rex.ui.browser.selection.SelectionManager<VideoFolder, String>,
-  onFolderClick: (VideoFolder) -> Unit,
-  onFolderLongClick: (VideoFolder) -> Unit,
-) {
-  Box(modifier = Modifier.fillMaxSize()) {
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
-      contentPadding = PaddingValues(
-        start = 8.dp,
-        end = 8.dp,
-        bottom = navigationBarHeight
-      ),
-    ) {
-      items(folders) { folder ->
-        val isRecentlyPlayed = recentlyPlayedFilePath?.let {
-          java.io.File(it).parent == folder.path
-        } ?: false
-        val isNeverPlayed = folder.path !in playedFolderPaths
-        val newCount = foldersWithNewCount
-          .find { it.folder.bucketId == folder.bucketId }
-          ?.newVideoCount ?: 0
-
-        FolderCard(
-          folder = folder,
-          uiSettings = uiSettings,
-          isSelected = selectionManager.isSelected(folder),
-          isRecentlyPlayed = isRecentlyPlayed,
-          isNeverPlayed = isNeverPlayed,
-          isWatched = (folder.videoCount > 0 || folder.audioCount > 0) && folder.unwatchedVideoCount == 0,
-          onClick = { onFolderClick(folder) },
-          onLongClick = { onFolderLongClick(folder) },
-          onThumbClick = if (tapThumbnailToSelect && !selectionManager.isInSelectionMode) {
-            { onFolderLongClick(folder) }
-          } else null,
-          newVideoCount = newCount,
-          isGridMode = false,
-        )
-      }
-    }
-
-    // Scrollbar with bottom padding
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(bottom = navigationBarHeight)
-    ) {
-      LazyColumnScrollbar(
-        state = listState,
-        settings = ScrollbarSettings(
-          thumbUnselectedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f * scrollbarAlpha),
-          thumbSelectedColor = MaterialTheme.colorScheme.primary.copy(alpha = scrollbarAlpha),
-        ),
-      ) {
-        // Empty content - scrollbar only
-      }
-      
-      // Show background enrichment progress if list is visible but still processing
-
-    }
-  }
-}
-
-
-
-/**
- * Searches for folders and videos matching the query
- * Returns FileSystemItem results containing matching folders and videos
- */
-private suspend fun searchFoldersAndVideos(
-  context: Context,
-  query: String,
-): List<FileSystemItem> {
-  val results = mutableListOf<FileSystemItem>()
-  
-  try {
-    Log.d("FolderListScreen", "Searching for: $query")
-    
-    // Get all video folders
-    val folders = MediaFileRepository.getAllVideoFoldersFast(context)
-    
-    // Search in folders
-    folders.forEach { folder: xyz.mpv.rex.domain.media.model.VideoFolder ->
-      if (folder.name.contains(query, ignoreCase = true) || 
-          folder.path.contains(query, ignoreCase = true)) {
-        results.add(
-          FileSystemItem.Folder(
-            name = folder.name,
-            path = folder.path,
-            lastModified = folder.lastModified,
-            videoCount = folder.videoCount,
-            totalSize = folder.totalSize,
-            totalDuration = folder.totalDuration,
-            hasSubfolders = false, // Not easily known during search
-            newCount = folder.newCount
-          )
-        )
-      }
-      
-      // Also search within videos in this folder
-      val videos = xyz.mpv.rex.repository.MediaFileRepository
-        .getVideosInFolder(context, folder.bucketId)
-      
-      videos.forEach { video ->
-        if (video.displayName.contains(query, ignoreCase = true)) {
-          results.add(
-            FileSystemItem.VideoFile(
-              name = video.displayName,
-              path = video.path,
-              lastModified = video.dateModified,
-              video = video,
-            )
-          )
-        }
-      }
-    }
-    
-    Log.d("FolderListScreen", "Found ${results.size} results for: $query")
-  } catch (e: Exception) {
-    Log.e("FolderListScreen", "Error searching folders and videos", e)
-  }
-  
-  return results
 }

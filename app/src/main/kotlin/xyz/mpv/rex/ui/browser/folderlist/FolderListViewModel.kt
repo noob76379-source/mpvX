@@ -15,19 +15,22 @@ import xyz.mpv.rex.preferences.FoldersPreferences
 import xyz.mpv.rex.ui.browser.base.BaseBrowserViewModel
 import xyz.mpv.rex.utils.media.MediaLibraryEvents
 import xyz.mpv.rex.utils.media.MetadataRetrieval
+import xyz.mpv.rex.utils.storage.FileFilterUtils
 import xyz.mpv.rex.utils.storage.FileTypeUtils
+import xyz.mpv.rex.utils.storage.isPathExcluded
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.drop
+import xyz.mpv.rex.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,8 +48,7 @@ class FolderListViewModel(
   KoinComponent {
   private val foldersPreferences: FoldersPreferences by inject()
   private val appearancePreferences: AppearancePreferences by inject()
-  private val browserPreferences: xyz.mpv.rex.preferences.BrowserPreferences by inject()
-  private val recentlyPlayedRepository: xyz.mpv.rex.domain.recentlyplayed.repository.RecentlyPlayedRepository by inject()
+  private val recentlyPlayedRepository: RecentlyPlayedRepository by inject()
   private val hybridMediaIndex: HybridMediaIndexRepository by inject()
 
   private val _allVideoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
@@ -66,8 +68,7 @@ class FolderListViewModel(
   val foldersWithNewCount: StateFlow<List<FolderWithNewCount>> = _foldersWithNewCount.asStateFlow()
 
   // Track if initial load has completed to prevent empty state flicker
-  private val _hasCompletedInitialLoad = MutableStateFlow(false)
-  val hasCompletedInitialLoad: StateFlow<Boolean> = _hasCompletedInitialLoad.asStateFlow()
+  val hasCompletedInitialLoad: StateFlow<Boolean> = hasLoaded
 
   // Track if folders were deleted leaving list empty
   private val _foldersWereDeleted = MutableStateFlow(false)
@@ -97,46 +98,33 @@ class FolderListViewModel(
     val hasCachedData = loadCachedFolders()
 
     if (hasCachedData) {
-      // If we have cache, show it immediately and refresh silently in background
-      _hasCompletedInitialLoad.value = true
+      // If we have cached data, show it immediately and refresh silently in background
+      _hasLoaded.value = true
       _isLoading.value = false
       viewModelScope.launch(Dispatchers.IO) {
-        loadData()
+        loadData() 
       }
     } else {
       // No cache, must show scanning UI
       loadData()
     }
 
-    // Refresh folder NEW counts when a video becomes watched.
-    // FolderListViewModel previously had no playback-state observer, so the
-    // cached/newCount value could remain visible until a manual media refresh.
-    viewModelScope.launch {
-      playbackStateRepository
-        .observeAllPlaybackStates()
-        .map { states ->
-          states
-            .filter { it.hasBeenWatched }
-            .map { it.mediaTitle }
-            .toSet()
-        }
-        .distinctUntilChanged()
-        .drop(1)
-        .collectLatest {
-          currentScanJob?.join()
-          loadData()
-        }
-    }
+    // Note: BaseBrowserViewModel handles MediaLibraryEvents.changes and playback state observation centrally.
 
     // Filter folders based on blacklist and audio visibility
     viewModelScope.launch {
       combine(
-        _allVideoFolders,
+        _allVideoFolders, 
         foldersPreferences.blacklistedFolders.changes(),
-        browserPreferences.showAudioFiles.changes()
-      ) { folders, blacklist, showAudio ->
-        folders.filter { folder ->
-          folder.path !in blacklist && (showAudio || folder.videoCount > 0)
+        browserPreferences.showAudioFiles.changes(),
+        browserPreferences.includeNoMediaContent.changes(),
+        browserPreferences.showHiddenFiles.changes(),
+      ) { folders, blacklist, showAudio, includeNoMedia, showHidden ->
+        folders.filter { folder -> 
+          !isPathExcluded(folder.path, blacklist) &&
+          (showHidden || !FileFilterUtils.isHiddenPath(folder.path)) &&
+          folder.activeCount(showAudio) > 0 &&
+          (includeNoMedia || !FileFilterUtils.isWithinNoMediaBoundary(File(folder.path)))
         }
       }.collectLatest { filteredFolders ->
         // Check if folders became empty after having folders
@@ -152,10 +140,10 @@ class FolderListViewModel(
         previousFolderCount = filteredFolders.size
 
         _videoFolders.value = filteredFolders
-
+        
         // Map to FolderWithNewCount using the pre-calculated newCount from repository
-        _foldersWithNewCount.value = filteredFolders.map {
-          FolderWithNewCount(it, it.newCount)
+        _foldersWithNewCount.value = filteredFolders.map { 
+          FolderWithNewCount(it, it.newCount) 
         }
 
         // Save to cache for next app launch (save unfiltered list)
@@ -200,7 +188,7 @@ class FolderListViewModel(
   private fun serializeFoldersToJson(folders: List<VideoFolder>): String {
     // For now using a simple approach since we only cache basic info
     return folders.joinToString("|") { folder ->
-      "${folder.bucketId};${folder.name};${folder.path};${folder.videoCount};${folder.audioCount};${folder.totalSize};${folder.totalDuration};${folder.lastModified};${folder.newCount}"
+      "${folder.bucketId};${folder.name};${folder.path};${folder.videoCount};${folder.audioCount};${folder.totalSize};${folder.totalDuration};${folder.lastModified};${folder.newCount};${folder.videoSize};${folder.audioSize};${folder.videoDuration};${folder.audioDuration}"
     }
   }
 
@@ -209,16 +197,30 @@ class FolderListViewModel(
     return json.split("|").mapNotNull { line ->
       try {
         val parts = line.split(";")
+        val videoCount = parts[3].toInt()
+        val audioCount = parts[4].toInt()
+        val totalSize = parts[5].toLong()
+        val totalDuration = parts[6].toLong()
+        val lastModified = parts[7].toLong()
+        val newCount = if (parts.size > 8) parts[8].toInt() else 0
+        val videoSize = if (parts.size > 9) parts[9].toLong() else 0L
+        val audioSize = if (parts.size > 10) parts[10].toLong() else 0L
+        val videoDuration = if (parts.size > 11) parts[11].toLong() else 0L
+        val audioDuration = if (parts.size > 12) parts[12].toLong() else 0L
         VideoFolder(
           bucketId = parts[0],
           name = parts[1],
           path = parts[2],
-          videoCount = parts[3].toInt(),
-          audioCount = parts[4].toInt(),
-          totalSize = parts[5].toLong(),
-          totalDuration = parts[6].toLong(),
-          lastModified = parts[7].toLong(),
-          newCount = if (parts.size > 8) parts[8].toInt() else 0
+          videoCount = videoCount,
+          audioCount = audioCount,
+          totalSize = totalSize,
+          totalDuration = totalDuration,
+          videoSize = videoSize,
+          audioSize = audioSize,
+          videoDuration = videoDuration,
+          audioDuration = audioDuration,
+          lastModified = lastModified,
+          newCount = newCount,
         )
       } catch (e: Exception) {
         null
@@ -245,22 +247,17 @@ class FolderListViewModel(
   }
 
   private fun loadVideoFolders() {
-    // Prevent multiple concurrent scans
-    if (currentScanJob?.isActive == true) {
-      Log.d(TAG, "Scan already in progress, skipping")
-      return
-    }
-
+    currentScanJob?.cancel()
     currentScanJob = viewModelScope.launch(Dispatchers.IO) {
       try {
         val isFirstLoad = _allVideoFolders.value.isEmpty()
         if (isFirstLoad) {
           _isLoading.value = true
         }
-
+        
         val startTime = System.currentTimeMillis()
         var folders = MediaFileRepository.getAllVideoFolders(getApplication())
-
+        
         val scanTime = System.currentTimeMillis() - startTime
         Log.d(TAG, "Media scan completed in ${scanTime}ms, found ${folders.size} folders")
 
@@ -278,13 +275,32 @@ class FolderListViewModel(
           _isEnriching.value = false
         }
 
+        val blacklist = foldersPreferences.blacklistedFolders.get()
+        val showAudio = browserPreferences.showAudioFiles.get()
+        val includeNoMedia = browserPreferences.includeNoMediaContent.get()
+        val filteredFolders = folders.filter { folder -> 
+          !isPathExcluded(folder.path, blacklist) &&
+          (browserPreferences.showHiddenFiles.get() || !FileFilterUtils.isHiddenPath(folder.path)) &&
+          folder.activeCount(showAudio) > 0 &&
+          (includeNoMedia || !FileFilterUtils.isWithinNoMediaBoundary(File(folder.path)))
+        }
+        _videoFolders.value = filteredFolders
+        _foldersWithNewCount.value = filteredFolders.map { 
+          FolderWithNewCount(it, it.newCount) 
+        }
         _allVideoFolders.value = folders
-        _isLoading.value = false
-        _hasCompletedInitialLoad.value = true
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Error loading video folders", e)
-        _isLoading.value = false
-        _hasCompletedInitialLoad.value = true
+        _videoFolders.value = emptyList()
+        _foldersWithNewCount.value = emptyList()
+        _allVideoFolders.value = emptyList()
+      } finally {
+        if (coroutineContext.isActive) {
+          _isLoading.value = false
+          _hasLoaded.value = true
+        }
       }
     }
   }
@@ -320,14 +336,14 @@ class FolderListViewModel(
         // Targeted deletion: Only delete media files in the immediate folder
         val children = dir.listFiles() ?: emptyArray()
         var filesDeleted = 0
-
+        
         children.forEach { file ->
           if (file.isDirectory) return@forEach // Never recurse into subfolders
-
+          
           val isVideo = FileTypeUtils.isVideoFile(file)
           val isSubtitle = FileTypeUtils.isSubtitleFile(file)
           val isAudio = showAudio && FileTypeUtils.isAudioFile(file)
-
+          
           if (isVideo || isSubtitle || isAudio) {
             if (file.delete()) {
               filesDeleted++

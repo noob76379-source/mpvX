@@ -5,6 +5,9 @@ pluginManagement {
         includeGroupByRegex("com\\.android.*")
         includeGroupByRegex("com\\.google.*")
         includeGroupByRegex("androidx.*")
+        // KSP is published to Maven Central / the plugin portal, not Google's Maven (which only
+        // carries pre-1.6 marker artifacts). Excluding it here lets those repositories be queried.
+        excludeGroupByRegex("com\\.google\\.devtools\\.ksp.*")
       }
     }
     mavenCentral()
@@ -20,7 +23,7 @@ dependencyResolutionManagement {
     google()
     mavenLocal()
     mavenCentral()
-    maven(url = "https://sfsakhawat999.github.io/mpvRex-libmpv")
+    maven(url = "https://mpvrex.github.io/mpvRex-libmpv")
     maven(url = "https://www.jitpack.io") {
       content {
         // Only use JitPack for specific dependencies to avoid unnecessary checks
@@ -37,5 +40,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "mpvX"
+rootProject.name = "mpvEx"
 include(":app")

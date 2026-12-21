@@ -34,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,14 +51,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.presentation.components.CollapsibleHeaderScreen
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.ui.theme.DarkMode
 import xyz.mpv.rex.ui.theme.MpvexTheme
@@ -69,6 +73,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import java.io.File
+import xyz.mpv.rex.ui.controls.TonalIconTone
+import xyz.mpv.rex.ui.controls.tonalIconButtonColors
 
 class MediaInfoActivity : ComponentActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
@@ -193,82 +199,49 @@ class MediaInfoActivity : ComponentActivity() {
       }
     }
 
-    Scaffold(
-      topBar = {
-        TopAppBar(
-          title = {
-            Column {
-              Text(
-                text = stringResource(xyz.mpv.rex.R.string.media_info_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-              )
-              Text(
-                text = fileName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          },
-          navigationIcon = {
-            IconButton(onClick = onBack) {
-              Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = stringResource(xyz.mpv.rex.R.string.media_info_back))
-            }
-          },
-          actions = {
-            if (!isLoading && error == null && textContent != null) {
-              Row(modifier = Modifier.padding(end = 12.dp)) {
-                FilledTonalIconButton(
-                  onClick = {
-                    scope.launch {
-                      copyToClipboard(textContent!!, fileName)
-                    }
-                  },
-                  colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                  ),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = stringResource(xyz.mpv.rex.R.string.media_info_copy),
-                  )
+    CollapsibleHeaderScreen(
+      title = stringResource(xyz.mpv.rex.R.string.media_info_title),
+      subtitle = fileName,
+      showBackButton = true,
+      onBackClick = onBack,
+      actions = {
+        if (!isLoading && error == null && textContent != null) {
+          Row(modifier = Modifier.padding(end = 12.dp)) {
+            FilledTonalIconButton(
+              onClick = {
+                scope.launch {
+                  copyToClipboard(textContent!!, fileName)
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                FilledTonalIconButton(
-                  onClick = {
-                    scope.launch {
-                      shareMediaInfo(textContent!!, fileName, fileUri)
-                    }
-                  },
-                  colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                  ),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Share,
-                    contentDescription = stringResource(xyz.mpv.rex.R.string.media_info_share),
-                  )
-                }
-              }
+              },
+              colors = tonalIconButtonColors(TonalIconTone.Secondary),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.ContentCopy,
+                contentDescription = stringResource(xyz.mpv.rex.R.string.media_info_copy),
+              )
             }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
-        )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            FilledTonalIconButton(
+              onClick = {
+                scope.launch {
+                  shareMediaInfo(textContent!!, fileName, fileUri)
+                }
+              },
+              colors = tonalIconButtonColors(TonalIconTone.Secondary),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Share,
+                contentDescription = stringResource(xyz.mpv.rex.R.string.media_info_share),
+              )
+            }
+          }
+        }
       },
-    ) { padding ->
+    ) { contentModifier ->
       Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(padding),
+        modifier = contentModifier.fillMaxSize(),
       ) {
         when {
           isLoading -> LoadingContent()
@@ -343,11 +316,12 @@ class MediaInfoActivity : ComponentActivity() {
 
     // Parse the text output into sections
     val sections = parseMediaInfoText(fullMediaInfoText)
+    val scrollState = rememberScrollState()
 
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .verticalScroll(rememberScrollState())
+        .verticalScroll(scrollState)
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -424,7 +398,7 @@ class MediaInfoActivity : ComponentActivity() {
         // Section title
         Text(
           text = section.name,
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.padding(bottom = 12.dp),
@@ -452,7 +426,7 @@ class MediaInfoActivity : ComponentActivity() {
     ) {
       Text(
         text = label,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -460,13 +434,15 @@ class MediaInfoActivity : ComponentActivity() {
           .padding(end = 16.dp),
       )
 
-      Text(
-        text = value,
-        style = MaterialTheme.typography.bodyMedium,
-        fontFamily = FontFamily.Monospace,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.weight(1.5f),
-      )
+      CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+          text = value,
+          style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+          fontFamily = FontFamily.Monospace,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1.5f),
+        )
+      }
     }
   }
 

@@ -8,8 +8,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -36,7 +37,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.LocalControlStyle
 import xyz.mpv.rex.preferences.preference.collectAsState
+import xyz.mpv.rex.preferences.surfaceColors
 import xyz.mpv.rex.ui.theme.spacing
 import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
@@ -49,16 +52,34 @@ fun CurrentChapter(
   modifier: Modifier = Modifier,
   onClick: () -> Unit = {},
   onDoubleClick: (() -> Unit)? = null,
-  onLongClick: (() -> Unit)? = null,
+  enabled: Boolean = true,
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val enableGlass by appearancePreferences.enableGlassPlayerControls.collectAsState()
+  val matchTheme by appearancePreferences.matchPlayerControlsToTheme.collectAsState()
+  val style = LocalControlStyle.current
+  val inDock = LocalInControlsDock.current
 
-  val glassModifier = if (enableGlass) {
+  val chapterShape = style.shape
+  val chapterHeight = if (inDock) 38.dp else 42.dp
+
+  val resolved = style.surfaceColors(inDock = inDock, useGlass = enableGlass, matchTheme = matchTheme)
+  val surfaceColor = resolved.surface
+  val contentColor = resolved.content
+  val borderColor = resolved.border
+  val hideBackground = !style.showBackground
+
+  val timeColor = when {
+    matchTheme -> MaterialTheme.colorScheme.primary
+    enableGlass -> Color.White
+    else -> MaterialTheme.colorScheme.primary
+  }
+
+  val glassModifier = if (resolved.useGlass) {
     Modifier.glassSurface(
-      shape = RoundedCornerShape(50),
-      backgroundColor = Color.White.copy(alpha = 0.05f),
-      borderColor = Color.White.copy(alpha = 0.15f),
+      shape = chapterShape,
+      backgroundColor = resolved.glassBackground,
+      borderColor = resolved.glassBorder,
       borderWidth = 1.dp,
       outerShadowColor = Color.Black.copy(alpha = 0.00f),
       outerShadowBlur = 0.dp,
@@ -81,26 +102,26 @@ fun CurrentChapter(
     modifier =
       modifier
         .then(glassModifier)
-        .height(40.dp)
+        .height(chapterHeight)
         .widthIn(max = 220.dp)
-        .clip(RoundedCornerShape(50))
-        .combinedClickable(
-          onClick = onClick,
-          onDoubleClick = onDoubleClick,
-          onLongClick = onLongClick,
+        .clip(chapterShape)
+        .then(
+          if (enabled) {
+            Modifier.combinedClickable(onClick = onClick, onDoubleClick = onDoubleClick)
+          } else {
+            Modifier
+          }
         ),
-    shape = RoundedCornerShape(50),
-    color = if (enableGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-    contentColor = MaterialTheme.colorScheme.onSurface,
+    shape = chapterShape,
+    color = surfaceColor,
+    contentColor = contentColor,
     tonalElevation = 0.dp,
-    border = if (enableGlass) null else BorderStroke(
-      1.dp,
-      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-    ),
+    shadowElevation = 0.dp,
+    border = borderColor,
   ) {
     AnimatedContent(
       targetState = chapter,
-      modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.smaller),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
       contentAlignment = Alignment.Center,
       transitionSpec = {
         if (targetState.start > initialState.start) {
@@ -125,7 +146,7 @@ fun CurrentChapter(
           style = MaterialTheme.typography.bodyMedium,
           maxLines = 1,
           overflow = TextOverflow.Clip,
-          color = MaterialTheme.colorScheme.primary,
+          color = timeColor,
         )
         currentChapter.name.let {
           Text(
@@ -133,7 +154,7 @@ fun CurrentChapter(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = contentColor,
             overflow = TextOverflow.Clip,
           )
           Text(
@@ -143,7 +164,7 @@ fun CurrentChapter(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = contentColor,
             modifier = Modifier.basicMarquee(),
           )
         }

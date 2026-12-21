@@ -1,7 +1,10 @@
 package xyz.mpv.rex.ui.player.controls
 
+import xyz.mpv.rex.utils.storage.FileTypeUtils
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -58,6 +61,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.FastRewind
+import xyz.mpv.rex.ui.player.controls.components.ControlsGroup
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.offset
@@ -78,6 +82,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -104,6 +109,10 @@ import xyz.mpv.rex.R
 import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.AudioPreferences
 import xyz.mpv.rex.preferences.GesturePreferences
+import xyz.mpv.rex.preferences.LayoutNode
+import xyz.mpv.rex.preferences.LayoutRegion
+import xyz.mpv.rex.preferences.PlayerButton
+import xyz.mpv.rex.preferences.LocalControlStyle
 import xyz.mpv.rex.preferences.PlayerPreferences
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.preferences.preference.deleteAndGet
@@ -111,6 +120,7 @@ import xyz.mpv.rex.preferences.preference.plusAssign
 import xyz.mpv.rex.preferences.preference.minusAssign
 import xyz.mpv.rex.ui.player.Decoder.Companion.getDecoderFromValue
 import xyz.mpv.rex.ui.player.Panels
+import xyz.mpv.rex.ui.player.PlaybackControlsPosition
 import xyz.mpv.rex.ui.player.PlayerActivity
 import xyz.mpv.rex.ui.player.PlayerUpdates
 import xyz.mpv.rex.ui.player.PlayerViewModel
@@ -123,13 +133,19 @@ import xyz.mpv.rex.ui.player.controls.components.CompactSpeedIndicator
 import xyz.mpv.rex.ui.player.controls.components.ControlsButton
 import xyz.mpv.rex.ui.player.controls.components.LockHint
 import xyz.mpv.rex.ui.player.controls.components.MultipleSpeedPlayerUpdate
+import xyz.mpv.rex.ui.player.controls.components.PromptResumePlayerUpdate
+import xyz.mpv.rex.ui.player.controls.components.ResumePlaybackPromptDialog
+import xyz.mpv.rex.ui.player.controls.components.ResumedFromPlayerUpdate
 import xyz.mpv.rex.ui.player.controls.components.SeekPlayerUpdate
+import xyz.mpv.rex.ui.player.controls.components.PlayerLoadingIndicator
+import xyz.mpv.rex.ui.player.controls.components.rememberPlayerLoadingState
 import xyz.mpv.rex.ui.player.controls.components.SeekbarWithTimers
 import xyz.mpv.rex.ui.player.controls.components.SlideToUnlock
 import xyz.mpv.rex.ui.player.controls.components.SpeedControlSlider
 import xyz.mpv.rex.ui.player.controls.components.TextPlayerUpdate
 import xyz.mpv.rex.ui.player.controls.components.VolumeSlider
 import xyz.mpv.rex.ui.player.controls.components.sheets.toFixed
+import xyz.mpv.rex.ui.player.controls.components.sheets.toSegment
 import xyz.mpv.rex.ui.theme.controlColor
 import xyz.mpv.rex.ui.theme.playerRippleConfiguration
 import xyz.mpv.rex.ui.theme.spacing
@@ -145,6 +161,23 @@ import kotlin.math.abs
 
 @Suppress("CompositionLocalAllowlist")
 val LocalPlayerButtonsClickEvent = staticCompositionLocalOf { {} }
+
+/**
+ * Whether [button] can render in the portrait bottom row: some buttons are meaningless there or are
+ * always reachable through the More sheet.
+ */
+fun isPortraitButtonVisible(
+  button: xyz.mpv.rex.preferences.PlayerButton,
+  viewModel: PlayerViewModel,
+): Boolean =
+  when (button) {
+    xyz.mpv.rex.preferences.PlayerButton.BOOKMARKS_CHAPTERS -> true
+    xyz.mpv.rex.preferences.PlayerButton.SHUFFLE -> viewModel.hasPlaylistSupport()
+    xyz.mpv.rex.preferences.PlayerButton.CURRENT_CHAPTER -> false
+    xyz.mpv.rex.preferences.PlayerButton.MORE_OPTIONS -> false
+    xyz.mpv.rex.preferences.PlayerButton.NONE -> false
+    else -> true
+  }
 
 fun <T> playerControlsExitAnimationSpec(): FiniteAnimationSpec<T> =
   tween(
@@ -174,6 +207,8 @@ fun PlayerControls(
   val spacing = MaterialTheme.spacing
   val appearancePreferences = koinInject<AppearancePreferences>()
   val hideBackground by appearancePreferences.hidePlayerButtonsBackground.collectAsState()
+  val controlStyle = rememberControlStyle(appearancePreferences)
+  val showNextPreviousButtons by appearancePreferences.showNextPreviousButtons.collectAsState()
   val playerPreferences = koinInject<PlayerPreferences>()
   val audioPreferences = koinInject<AudioPreferences>()
   val gesturePreferences = koinInject<GesturePreferences>()
@@ -185,8 +220,16 @@ fun PlayerControls(
   val interactionSource = remember { MutableInteractionSource() }
   val controlsShown by viewModel.controlsShown.collectAsState()
   val areControlsLocked by viewModel.areControlsLocked.collectAsState()
+  val isEditingLayout by viewModel.isEditingLayout.collectAsState()
   val seekBarShown by viewModel.seekBarShown.collectAsState()
+  val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
+  val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+  // While either slider is up it exclusively owns the chrome: every button region below (top
+  // corners, centre transport, bottom corners, custom buttons, seekbar, floating panels) hides
+  // behind `!areSlidersShown` and returns on its own when the slider times out or is dismissed.
+  val areSlidersShown = isBrightnessSliderShown || isVolumeSliderShown
   val pausedForCache by MPVLib.propBoolean["paused-for-cache"].collectAsState()
+  val seeking by MPVLib.propBoolean["seeking"].collectAsState()
   val paused by MPVLib.propBoolean["pause"].collectAsState()
   val duration by MPVLib.propInt["duration"].collectAsState()
   val position by MPVLib.propInt["time-pos"].collectAsState()
@@ -194,7 +237,9 @@ fun PlayerControls(
   val cacheBufferingState by MPVLib.propInt["cache-buffering-state"].collectAsState()
   val precisePosition by viewModel.precisePosition.collectAsState()
   val preciseDuration by viewModel.preciseDuration.collectAsState()
-  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
+  val playbackSpeed by viewModel.baseSpeed.collectAsState()
+  val userSpeed by viewModel.userSpeed.collectAsState()
+  val isSkippingSilence by viewModel.isSkippingSilence.collectAsState()
 
   val doubleTapSeekAmount by viewModel.doubleTapSeekAmount.collectAsState()
   val doubleTapSeekBasePos by viewModel.doubleTapSeekBasePos.collectAsState()
@@ -203,20 +248,51 @@ fun PlayerControls(
   val showSeekTime by playerPreferences.showSeekTimeWhileSeeking.collectAsState()
   val showSpeedIndicatorOverlay by playerPreferences.showSpeedIndicatorOverlay.collectAsState()
   val hideOsdText by playerPreferences.hideOsdText.collectAsState()
+  val isLoadingFile by viewModel.isLoadingFile.collectAsState()
+  val isLoadingUrl by viewModel.isLoadingUrl.collectAsState()
+  val isNetworkStream by viewModel.isNetworkStream.collectAsState()
+  val showLoadingCircle by playerPreferences.showLoadingCircle.collectAsState()
+  val loadingState = rememberPlayerLoadingState(
+    isNetworkStream = isNetworkStream,
+    isLoadingUrl = isLoadingUrl,
+    enabled = showLoadingCircle,
+  )
+  val mediaTitle by viewModel.mediaTitle.collectAsState()
+  val mediaIdentifier by viewModel.mediaIdentifier.collectAsState()
+  val playlistItems by viewModel.playlistManager.playlist.collectAsState()
+  val playlistIndex by viewModel.playlistManager.currentIndex.collectAsState()
+  val playlistTitles by viewModel.playlistManager.playlistTitles.collectAsState()
   var isSeeking by remember { mutableStateOf(false) }
+  // Fixed zone (seconds) at the very start of the file (00:00:00) where release-to-cancel
+  // is suppressed so seeking to the beginning always starts playback from the start.
+  val EDGE_EPSILON_SECONDS = 2f
   var dragStartValue by remember { mutableStateOf(-1f) }
   var isCloseToStart by remember { mutableStateOf(false) }
   var changeCount by remember { mutableStateOf(0) }
   var resetControlsTimestamp by remember { mutableStateOf(0L) }
+  var wasPlayingBeforeSeek by remember { mutableStateOf(false) }
+  val isPlaybackPaused = if (isSeeking && wasPlayingBeforeSeek) false else (paused ?: false)
+
+  LaunchedEffect(playlistIndex, mediaIdentifier.ifBlank { mediaTitle }) {
+    if (wasPlayingBeforeSeek) {
+      runCatching { MPVLib.setPropertyBoolean("pause", false) }
+    }
+    isSeeking = false
+    dragStartValue = -1f
+    isCloseToStart = false
+    changeCount = 0
+    wasPlayingBeforeSeek = false
+  }
   val seekText by viewModel.seekText.collectAsState()
   val currentChapter by MPVLib.propInt["chapter"].collectAsState()
   val mpvDecoder by MPVLib.propString["hwdec-current"].collectAsState()
   val decoder by remember { derivedStateOf { getDecoderFromValue(mpvDecoder ?: "auto") } }
   val isSpeedNonOne by remember(playbackSpeed) {
-    derivedStateOf { abs((playbackSpeed ?: 1f) - 1f) > 0.001f }
+    derivedStateOf { abs(playbackSpeed - 1f) > 0.001f }
   }
   val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
+  val bookmarks by viewModel.bookmarks.collectAsState(persistentListOf())
   val playlist by viewModel.playlistManager.playlist.collectAsState()
   val playlistMode by playerPreferences.playlistMode.collectAsState()
   val haptic = LocalHapticFeedback.current
@@ -248,14 +324,20 @@ fun PlayerControls(
       }
     }
   }
-
+ 
+  var hideControlsAfterSheetDismiss by remember { mutableStateOf(false) }
+  
   val onOpenSheet: (Sheets) -> Unit = {
     viewModel.sheetShown.update { _ -> it }
     if (it == Sheets.None) {
-      viewModel.showControls()
+     if (hideControlsAfterSheetDismiss) {
+            hideControlsAfterSheetDismiss = false
+        } else {
+            viewModel.showControls()
+        }
     } else {
-      viewModel.hideControls()
-      viewModel.panelShown.update { Panels.None }
+        viewModel.hideControls()
+        viewModel.panelShown.update { Panels.None }
     }
   }
 
@@ -269,38 +351,39 @@ fun PlayerControls(
     }
   }
 
+  // Layout tree (groups + bare buttons). `null` until the user edits the layout, in which case we fall
+  // back to the one-time CSV migration so existing users see no change.
+  val playerLayoutJsonState by appearancePreferences.playerLayoutJson.collectAsState()
+  val topLeftControlsPref by appearancePreferences.topLeftControls.collectAsState()
   val topRightControlsPref by appearancePreferences.topRightControls.collectAsState()
   val bottomRightControlsPref by appearancePreferences.bottomRightControls.collectAsState()
   val bottomLeftControlsPref by appearancePreferences.bottomLeftControls.collectAsState()
   val portraitBottomControlsPref by appearancePreferences.portraitBottomControls.collectAsState()
 
-  val (topRightButtons, bottomRightButtons, bottomLeftButtons) =
+  val playerLayout =
     remember(
+      playerLayoutJsonState,
+      topLeftControlsPref,
       topRightControlsPref,
       bottomRightControlsPref,
       bottomLeftControlsPref,
+      portraitBottomControlsPref,
     ) {
-      val usedButtons = mutableSetOf<xyz.mpv.rex.preferences.PlayerButton>()
-      val topR = appearancePreferences.parseButtons(topRightControlsPref, usedButtons)
-      val bottomR = appearancePreferences.parseButtons(bottomRightControlsPref, usedButtons)
-      val bottomL = appearancePreferences.parseButtons(bottomLeftControlsPref, usedButtons)
-      listOf(topR, bottomR, bottomL)
+      appearancePreferences.playerLayout()
     }
 
-  val portraitBottomButtonsRaw = remember(portraitBottomControlsPref) {
-    appearancePreferences.parseButtons(portraitBottomControlsPref, mutableSetOf())
-  }
-
-  val portraitVisibleButtons = remember(portraitBottomButtonsRaw, chapters, playlist, viewModel) {
-    portraitBottomButtonsRaw.filter { button ->
-      when (button) {
-        xyz.mpv.rex.preferences.PlayerButton.BOOKMARKS_CHAPTERS -> chapters.isNotEmpty()
-        xyz.mpv.rex.preferences.PlayerButton.SHUFFLE -> viewModel.hasPlaylistSupport()
-        xyz.mpv.rex.preferences.PlayerButton.CURRENT_CHAPTER -> false
-        xyz.mpv.rex.preferences.PlayerButton.NONE -> false
-        else -> true
-      }
-    }
+  val portraitNodes = remember(playerLayout, chapters, playlist, viewModel) {
+    val visible = playerLayout[LayoutRegion.PORTRAIT_BOTTOM]
+    val filtered =
+      visible.nodes
+        .map { node ->
+          when (node) {
+            is LayoutNode.Group -> node.copy(buttons = node.buttons.filter { isPortraitButtonVisible(it, viewModel) })
+            is LayoutNode.Button -> node
+          }
+        }
+        .filter { node -> node !is LayoutNode.Group || node.buttons.isNotEmpty() }
+    filtered
   }
 
   var isUnlockSliderDragging by remember { mutableStateOf(false) }
@@ -312,17 +395,27 @@ fun PlayerControls(
     resetControlsTimestamp,
     areControlsLocked,
     isUnlockSliderDragging,
+    playerTimeToDisappear,
+    isEditingLayout,
+    areSlidersShown,
   ) {
-    if (controlsShown && paused == false && !isSeeking && !isUnlockSliderDragging) {
-      // Use 2 second delay when controls are locked, otherwise use user preference
-      val delayTime = if (areControlsLocked) 2000L else playerTimeToDisappear.toLong()
-      delay(delayTime)
-      viewModel.hideControls()
+    // A shown slider pauses the countdown (areSlidersShown is a key, so the effect restarts when
+    // it hides): otherwise the chrome could auto-hide a moment after a tap dismisses the slider
+    // and brings the buttons back.
+    if (controlsShown && paused == false && !isSeeking && !isUnlockSliderDragging && !isEditingLayout && !areSlidersShown) {
+      if (areControlsLocked) {
+        // Use 2 second delay when controls are locked
+        delay(2000L)
+        viewModel.hideControls()
+      } else if (playerTimeToDisappear > 0) {
+        delay(playerTimeToDisappear.toLong())
+        viewModel.hideControls()
+      }
     }
   }
 
   val transparentOverlay by animateFloatAsState(
-    if (controlsShown && !areControlsLocked) .8f else 0f,
+    if (controlsShown && !areControlsLocked && !areSlidersShown) .8f else 0f,
     animationSpec = playerControlsExitAnimationSpec(),
     label = "controls_transparent_overlay",
   )
@@ -332,11 +425,16 @@ fun PlayerControls(
     interactionSource = interactionSource,
   )
 
-  DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
+  // DoubleTapToSeekOvals renders outside the main player provider (below). It must see the
+  // live ControlStyle so its pill shape/colour follow the in-player style editor.
+  CompositionLocalProvider(LocalControlStyle provides controlStyle) {
+    DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
+  }
 
   CompositionLocalProvider(
     LocalRippleConfiguration provides playerRippleConfiguration,
     LocalPlayerButtonsClickEvent provides { resetControlsTimestamp = System.currentTimeMillis() },
+    LocalControlStyle provides controlStyle,
   ) {
     CompositionLocalProvider(
       LocalContentColor provides Color.White,
@@ -344,6 +442,7 @@ fun PlayerControls(
       CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
       ) {
+      if (!isEditingLayout) {
       val configuration = LocalConfiguration.current
       val isPortrait by remember(configuration) {
         derivedStateOf { configuration.orientation == ORIENTATION_PORTRAIT }
@@ -365,9 +464,11 @@ fun PlayerControls(
       ) {
         val (topLeftControls, topRightControls) = createRefs()
         val (volumeSlider, brightnessSlider) = createRefs()
+        // Declared before the first region below so every region composable can share it.
         val unlockControlsButton = createRef()
         val (bottomRightControls, bottomLeftControls) = createRefs()
         val playerPauseButton = createRef()
+        val playerLoadingRef = createRef()
         val seekbar = createRef()
         val (playerUpdates, playerLockHint) = createRefs()
         val (customLeftButtonsRef, customRightButtonsRef) = createRefs()
@@ -376,9 +477,9 @@ fun PlayerControls(
         val floatingFrameNav = createRef()
 
         val bottomControlsBelowSeekbar by playerPreferences.bottomControlsBelowSeekbar.collectAsState()
+        val playbackControlsPosition by playerPreferences.playbackControlsPosition.collectAsState()
+        val isPlaybackControlsAtBottom = playbackControlsPosition == PlaybackControlsPosition.Bottom
 
-        val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
-        val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
         val brightness by viewModel.currentBrightness.collectAsState()
         val volume by viewModel.currentVolume.collectAsState()
         val mpvVolume by MPVLib.propInt["volume"].collectAsState()
@@ -390,18 +491,30 @@ fun PlayerControls(
         val currentZoom by viewModel.videoZoom.collectAsState()
 
         val rawMediaTitle by MPVLib.propString["media-title"].collectAsState()
-        val mediaTitle by remember(rawMediaTitle, activity) {
+        val mediaTitle by remember(rawMediaTitle, activity, playlistItems, playlistIndex, playlistTitles) {
           derivedStateOf {
             val title = activity.getTitleForControls()
-            if (title.startsWith("http://") || title.startsWith("https://") || title.contains(".m3u8") || title.contains(".m3u")) {
-              val raw = rawMediaTitle
-              if (raw != null && raw.isNotBlank() && !raw.startsWith("http://") && !raw.startsWith("https://") && !raw.contains(".m3u8") && !raw.contains(".m3u")) {
-                raw
+            val resolvedTitle =
+              if (title.startsWith("http://") || title.startsWith("https://") ||
+                  title.contains(".m3u8") || title.contains(".m3u")) {
+                val raw = rawMediaTitle
+                if (raw != null && raw.isNotBlank() &&
+                    !raw.startsWith("http://") && !raw.startsWith("https://") &&
+                    !raw.contains(".m3u8") && !raw.contains(".m3u")) {
+                  raw
+                } else {
+                  title
+                }
               } else {
                 title
               }
+
+            val extension = resolvedTitle.substringAfterLast('.', "").lowercase()
+            if (extension in FileTypeUtils.VIDEO_EXTENSIONS ||
+                extension in FileTypeUtils.AUDIO_EXTENSIONS) {
+              resolvedTitle.substringBeforeLast('.')
             } else {
-              title
+              resolvedTitle
             }
           }
         }
@@ -427,31 +540,53 @@ fun PlayerControls(
           }
         }
 
-        val areSlidersShown = isBrightnessSliderShown || isVolumeSliderShown
         val areButtonsVisible = controlsShown && !areControlsLocked && !areSlidersShown
 
-        val abLoopVerticalBias by animateFloatAsState(
+        // Frame navigation keeps its own floating position and stays on screen when the OSD
+        // auto-hides (frame stepping is used without the controls visible).
+        val floatingPanelVerticalBias by animateFloatAsState(
           targetValue = if (areButtonsVisible) {
             if (isPortrait) 0.80f else 0.65f
           } else {
             if (isPortrait) 0.86f else 0.78f
           },
-          label = "abLoopVerticalBias"
+          label = "floatingPanelVerticalBias"
         )
 
-        val abLoopActive = isABLoopExpanded
         val frameNavActive = isFrameNavigationExpanded
 
+        // The AB loop panel is hidden with the rest of the OSD, so it never needs the nudge.
+        val abLoopVerticalBias = if (isPortrait) 0.80f else 0.65f
+
+        // The frame-nav panel sits where the AB loop panel would be, so it has to move up when
+        // the AB loop panel is on screen next to it.
         val frameNavYOffset by animateDpAsState(
-          targetValue = if (abLoopActive && frameNavActive) -48.dp else 0.dp,
+          targetValue = if (isABLoopExpanded && frameNavActive) -48.dp else 0.dp,
           label = "frameNavYOffset"
         )
 
+        val currentPlayerUpdate by viewModel.playerUpdate.collectAsState()
+        val isSpeedLocked by viewModel.isSpeedLocked.collectAsState()
         val osdTopMargin by animateDpAsState(
-          targetValue = if (areButtonsVisible) {
+          targetValue = if (
+            areButtonsVisible ||
+              (controlsShown && !areControlsLocked &&
+                doubleTapSeekAmount == 0 &&
+                (currentPlayerUpdate !is PlayerUpdates.None ||
+                  (isSpeedLocked && abs(userSpeed - 1f) > 0.01f)))
+          ) {
             if (isPortrait) 104.dp else 68.dp
           } else {
             if (isPortrait) 64.dp else 32.dp
+          },
+          animationSpec = if (
+            doubleTapSeekAmount == 0 ||
+              currentPlayerUpdate is PlayerUpdates.ResumedFrom ||
+              currentPlayerUpdate is PlayerUpdates.PromptResume
+          ) {
+            tween(durationMillis = 300, easing = androidx.compose.animation.core.EaseInOut)
+          } else {
+            androidx.compose.animation.core.spring()
           },
           label = "osdTopMargin"
         )
@@ -530,7 +665,6 @@ fun PlayerControls(
         }
 
         val holdForMultipleSpeed by playerPreferences.holdForMultipleSpeed.collectAsState()
-        val currentPlayerUpdate by viewModel.playerUpdate.collectAsState()
         val aspectRatio by viewModel.videoAspect.collectAsState()
         val currentAspectRatio by viewModel.currentAspectRatio.collectAsState()
         val videoZoom by viewModel.videoZoom.collectAsState()
@@ -542,18 +676,18 @@ fun PlayerControls(
           ) {
             return@LaunchedEffect
           }
-          delay(2000)
+          val dismissDelay = if (currentPlayerUpdate is PlayerUpdates.ResumedFrom || currentPlayerUpdate is PlayerUpdates.PromptResume) 4000L else 2000L
+          delay(dismissDelay)
           viewModel.playerUpdate.update { PlayerUpdates.None }
         }
 
-        val isSpeedLocked by viewModel.isSpeedLocked.collectAsState()
         val isSpeedUpdate = currentPlayerUpdate is PlayerUpdates.MultipleSpeed ||
           currentPlayerUpdate is PlayerUpdates.DynamicSpeedControl ||
           (currentPlayerUpdate is PlayerUpdates.SpeedLockHint && !(currentPlayerUpdate as PlayerUpdates.SpeedLockHint).isLocked)
         val shouldShowSpeedUpdate = if (isSpeedUpdate) showSpeedIndicatorOverlay else true
 
         AnimatedVisibility(
-          shouldShowSpeedUpdate && (currentPlayerUpdate !is PlayerUpdates.None || isSpeedLocked || (doubleTapSeekAmount != 0 && !hideOsdText)),
+          shouldShowSpeedUpdate && !areSlidersShown && (currentPlayerUpdate !is PlayerUpdates.None || isSpeedLocked || (doubleTapSeekAmount != 0 && !hideOsdText)),
           enter = fadeIn(playerControlsEnterAnimationSpec()),
           exit = fadeOut(playerControlsExitAnimationSpec()),
           modifier =
@@ -570,7 +704,7 @@ fun PlayerControls(
                 top.linkTo(parent.top, margin = osdTopMargin)
               },
         ) {
-          val currentPlaybackSpeed = playbackSpeed ?: 1f
+          val currentLockedSpeed = userSpeed
           if (doubleTapSeekAmount != 0 && !hideOsdText && !showDoubleTapOvals && !showCircularDoubleTapSeek) {
             val seekAmount = doubleTapSeekAmount
             // Use the position captured before the first seek so the displayed
@@ -585,11 +719,10 @@ fun PlayerControls(
               seekDelta = seekDelta,
               modifier = Modifier,
             )
-          } else if (isSpeedLocked && currentPlayerUpdate is PlayerUpdates.None && abs(currentPlaybackSpeed - 1f) > 0.01f) {
+          } else if (isSpeedLocked && currentPlayerUpdate is PlayerUpdates.None && abs(currentLockedSpeed - 1f) > 0.01f) {
             CompactSpeedIndicator(
-              currentSpeed = currentPlaybackSpeed,
+              currentSpeed = currentLockedSpeed,
               onReset = {
-                viewModel.isSpeedLocked.value = false
                 viewModel.resetPlaybackSpeed()
               }
             )
@@ -618,7 +751,6 @@ fun PlayerControls(
                     currentSpeed = currentSpeed,
                     onReset = if (isLocked) {
                         {
-                            viewModel.isSpeedLocked.value = false
                             viewModel.resetPlaybackSpeed()
                         }
                     } else null
@@ -725,6 +857,30 @@ fun PlayerControls(
               TextPlayerUpdate(text)
             }
 
+            is PlayerUpdates.ResumedFrom -> {
+              val resumedUpdate = currentPlayerUpdate as PlayerUpdates.ResumedFrom
+              ResumedFromPlayerUpdate(
+                position = resumedUpdate.position,
+                onRestart = {
+                  viewModel.playerUpdate.value = PlayerUpdates.None
+                  viewModel.restartFromBeginning()
+                },
+                modifier = Modifier,
+              )
+            }
+
+            is PlayerUpdates.PromptResume -> {
+              val promptUpdate = currentPlayerUpdate as PlayerUpdates.PromptResume
+              PromptResumePlayerUpdate(
+                position = promptUpdate.position,
+                onResume = {
+                  viewModel.playerUpdate.value = PlayerUpdates.None
+                  viewModel.seekTo(promptUpdate.position)
+                },
+                modifier = Modifier,
+              )
+            }
+
             else -> {}
           }
         }
@@ -761,13 +917,14 @@ fun PlayerControls(
             ) {
                 customButtons.filter { it.isLeft }.forEach { button ->
                     val buttonInteractionSource = remember { MutableInteractionSource() }
+                    val customButtonShape = RoundedCornerShape(14.dp)
                     Surface(
-                        shape = CircleShape,
+                        shape = customButtonShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)),
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(customButtonShape)
                             .combinedClickable(
                                 interactionSource = buttonInteractionSource,
                                 indication = ripple(),
@@ -827,13 +984,14 @@ fun PlayerControls(
             ) {
                 customButtons.filter { !it.isLeft }.forEach { button ->
                     val buttonInteractionSource = remember { MutableInteractionSource() }
+                    val customButtonShape = RoundedCornerShape(14.dp)
                     Surface(
-                        shape = CircleShape,
+                        shape = customButtonShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)),
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(customButtonShape)
                             .combinedClickable(
                                 interactionSource = buttonInteractionSource,
                                 indication = ripple(),
@@ -892,13 +1050,14 @@ fun PlayerControls(
             ) {
                 customButtons.forEach { button ->
                     val buttonInteractionSource = remember { MutableInteractionSource() }
+                    val customButtonShape = RoundedCornerShape(14.dp)
                     Surface(
-                        shape = CircleShape,
+                        shape = customButtonShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)),
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(customButtonShape)
                             .combinedClickable(
                                 interactionSource = buttonInteractionSource,
                                 indication = ripple(),
@@ -928,7 +1087,7 @@ fun PlayerControls(
         }
 
         AnimatedVisibility(
-          visible = controlsShown && areControlsLocked,
+          visible = controlsShown && areControlsLocked && !areSlidersShown,
           enter = fadeIn(),
           exit = fadeOut(),
           modifier =
@@ -945,13 +1104,10 @@ fun PlayerControls(
           )
         }
 
-        AnimatedVisibility(
-          visible =
-            ((controlsShown && !areSlidersShown) && !areControlsLocked) || pausedForCache == true,
-          enter = fadeIn(playerControlsEnterAnimationSpec()),
-          exit = fadeOut(playerControlsExitAnimationSpec()),
+        PlayerLoadingIndicator(
+          loadingState = loadingState,
           modifier =
-            Modifier.constrainAs(playerPauseButton) {
+            Modifier.constrainAs(playerLoadingRef) {
               end.linkTo(parent.absoluteRight)
               start.linkTo(parent.absoluteLeft)
               if (isPortrait) {
@@ -963,203 +1119,115 @@ fun PlayerControls(
                 bottom.linkTo(parent.bottom)
               }
             },
-        ) {
-          val showLoadingCircle by playerPreferences.showLoadingCircle.collectAsState()
-          val icon = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_to_pause)
-          val interaction = remember { MutableInteractionSource() }
+        )
 
-          when {
-            pausedForCache == true && showLoadingCircle -> {
-              LoadingIndicator(
-                modifier = Modifier.size(96.dp),
-              )
-            }
-
-            controlsShown && !areControlsLocked -> {
-              val buttonShadow =
-                Brush.radialGradient(
-                  0.0f to Color.Black.copy(alpha = 0.3f),
-                  0.7f to Color.Transparent,
-                  1.0f to Color.Transparent,
-                )
-
-              val matchTheme by appearancePreferences.matchPlayerControlsToTheme.collectAsState()
-              val surfaceColor = when {
-                hideBackground -> Color.Transparent
-                matchTheme -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
-              }
-              val contentColor = when {
-                matchTheme -> {
-                    if (hideBackground) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onPrimaryContainer
-                }
-                else -> if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface
-              }
-              val borderColor = if (hideBackground) null else BorderStroke(
-                1.dp,
-                if (matchTheme) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-              )
-
-              if (viewModel.hasPlaylistSupport()) {
-                androidx.compose.foundation.layout.Row(
-                  horizontalArrangement = Arrangement.spacedBy(24.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Surface(
-                    modifier =
-                      Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                          onClick = {
-                            resetControlsTimestamp = System.currentTimeMillis()
-                            viewModel.handleMediaPrevious()
-                          },
-                        )
-                        .then(
-                          if (hideBackground) {
-                            Modifier.background(brush = buttonShadow, shape = CircleShape)
-                          } else {
-                            Modifier
-                          },
-                        ),
-                    shape = CircleShape,
-                    color = surfaceColor,
-                    contentColor = contentColor,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    border = borderColor,
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.SkipPrevious,
-                      contentDescription = "Previous",
-                      tint =
-                        if (viewModel.hasPrevious()) {
-                          contentColor
-                        } else {
-                          contentColor.copy(alpha = 0.38f)
-                        },
-                      modifier = Modifier
-                        .fillMaxSize()
-                        .padding(MaterialTheme.spacing.smaller),
-                    )
-                  }
-
-                  Surface(
-                    modifier =
-                      Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .clickable(interaction, ripple(), onClick = {
-                          resetControlsTimestamp = System.currentTimeMillis()
-                          viewModel.handleMediaPlayPause()
-                        })
-                        .then(
-                          if (hideBackground) {
-                            Modifier.background(brush = buttonShadow, shape = CircleShape)
-                          } else {
-                            Modifier
-                          },
-                        ),
-                    shape = CircleShape,
-                    color = surfaceColor,
-                    contentColor = contentColor,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    border = borderColor,
-                  ) {
-                    Image(
-                      painter = rememberAnimatedVectorPainter(icon, paused == false),
-                      modifier = Modifier
-                        .fillMaxSize()
-                        .padding(MaterialTheme.spacing.small),
-                      contentDescription = null,
-                      colorFilter = ColorFilter.tint(contentColor),
-                    )
-                  }
-
-                  Surface(
-                    modifier =
-                      Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                          onClick = {
-                            resetControlsTimestamp = System.currentTimeMillis()
-                            viewModel.handleMediaNext()
-                          },
-                        )
-                        .then(
-                          if (hideBackground) {
-                            Modifier.background(brush = buttonShadow, shape = CircleShape)
-                          } else {
-                            Modifier
-                          },
-                        ),
-                    shape = CircleShape,
-                    color = surfaceColor,
-                    contentColor = contentColor,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    border = borderColor,
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.SkipNext,
-                      contentDescription = "Next",
-                      tint =
-                        if (viewModel.hasNext()) {
-                          contentColor
-                        } else {
-                          contentColor.copy(alpha = 0.38f)
-                        },
-                      modifier = Modifier
-                        .fillMaxSize()
-                        .padding(MaterialTheme.spacing.smaller),
-                    )
-                  }
-                }
-              } else {
-                Surface(
-                  modifier =
-                    Modifier
-                      .size(56.dp)
-                      .clip(CircleShape)
-                      .clickable(interaction, ripple(), onClick = {
-                        resetControlsTimestamp = System.currentTimeMillis()
-                        viewModel.pauseUnpause()
-                      })
-                      .then(
-                        if (hideBackground) {
-                          Modifier.background(brush = buttonShadow, shape = CircleShape)
-                        } else {
-                          Modifier
-                        },
-                      ),
-                  shape = CircleShape,
-                  color = surfaceColor,
-                  contentColor = contentColor,
-                  tonalElevation = 0.dp,
-                  shadowElevation = 0.dp,
-                  border = borderColor,
-                ) {
-                  Image(
-                    painter = rememberAnimatedVectorPainter(icon, paused == false),
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .padding(MaterialTheme.spacing.small),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(contentColor),
-                  )
-                }
-              }
-            }
-          }
-        }
+        // Shared render context for every layout-tree region: top-left, top-right, centre,
+        // bottom-right, bottom-left and the portrait bottom row.
+        val regionContext =
+          PlayerButtonContext(
+            chapters = chapters,
+            currentChapter = currentChapter,
+            isSpeedNonOne = isSpeedNonOne,
+            currentZoom = videoZoom,
+            aspect = aspect,
+            mediaTitle = mediaTitle,
+            hideBackground = hideBackground,
+            decoder = decoder,
+            playbackSpeed = playbackSpeed,
+            isSkippingSilence = isSkippingSilence,
+            onBackPress = onBackPress,
+            onOpenSheet = onOpenSheet,
+            onOpenPanel = onOpenPanel,
+            viewModel = viewModel,
+            activity = activity,
+            isPlaybackControlsAtBottom = isPlaybackControlsAtBottom,
+          )
 
         AnimatedVisibility(
-          visible = (controlsShown || seekBarShown) && !areControlsLocked,
+          visible =
+            ((controlsShown && !areSlidersShown) && !areControlsLocked) && !loadingState.visible && playbackControlsPosition != PlaybackControlsPosition.Hide,
+          enter = fadeIn(playerControlsEnterAnimationSpec()),
+          exit = fadeOut(playerControlsExitAnimationSpec()),
+          modifier =
+            Modifier
+              .then(
+                if (isPlaybackControlsAtBottom && showSystemNavigationBar && bottomControlsBelowSeekbar) {
+                  val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
+                  Modifier.padding(
+                    bottom = navBarPadding.calculateBottomPadding()
+                  )
+                } else {
+                  Modifier
+                }
+              )
+              .constrainAs(playerPauseButton) {
+                if (isPlaybackControlsAtBottom) {
+                  start.linkTo(parent.start)
+                  end.linkTo(parent.end)
+                  if (isPortrait) {
+                    if (bottomControlsBelowSeekbar) {
+                      bottom.linkTo(parent.bottom, spacing.large)
+                    } else {
+                      bottom.linkTo(seekbar.top, spacing.smaller)
+                    }
+                  } else {
+                    if (bottomControlsBelowSeekbar) {
+                      bottom.linkTo(parent.bottom, spacing.medium)
+                    } else {
+                      bottom.linkTo(seekbar.top, spacing.small)
+                    }
+                  }
+                } else {
+                  end.linkTo(parent.absoluteRight)
+                  start.linkTo(parent.absoluteLeft)
+                  if (isPortrait) {
+                    top.linkTo(parent.top)
+                    bottom.linkTo(parent.bottom)
+                    verticalBias = 0.5f
+                  } else {
+                    top.linkTo(parent.top)
+                    bottom.linkTo(parent.bottom)
+                  }
+                }
+              },
+        ) {
+          // Landscape and portrait each own their centre row, so editing one never moves the other.
+          val centerRegion =
+            if (isPortrait) LayoutRegion.PORTRAIT_CENTER else LayoutRegion.CENTER
+          val centerNodes =
+            playerLayout[centerRegion].nodes.ifEmpty {
+              val fallback =
+                if (isPortrait) {
+                  xyz.mpv.rex.preferences.PlayerLayoutOps.defaultPortraitCenterRegion()
+                } else {
+                  xyz.mpv.rex.preferences.PlayerLayoutOps.defaultCenterRegion()
+                }
+              fallback.nodes
+            }
+          val run = isPlaybackControlsAtBottom
+          RegionRenderer(
+            region = centerRegion,
+            nodes = centerNodes,
+            isPortrait = isPortrait,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            renderButton = { button, inDock ->
+              val size =
+                when (button) {
+                  PlayerButton.MEDIA_PLAY_PAUSE -> if (run) 46.dp else 60.dp
+                  else -> if (run) 38.dp else 44.dp
+                }
+              regionContext.Render(
+                button = button,
+                isPortrait = isPortrait,
+                buttonSize = size,
+                interactive = true,
+              )
+            },
+          )        }
+
+        AnimatedVisibility(
+          visible = (controlsShown || seekBarShown) && !areControlsLocked && !areSlidersShown,
           enter =
             if (!reduceMotion) {
               slideInVertically(playerControlsEnterAnimationSpec()) { it } +
@@ -1208,7 +1276,9 @@ fun PlayerControls(
               },
         ) {
           val invertDuration by playerPreferences.invertDuration.collectAsState()
+          val speedAdjustedRemaining by playerPreferences.speedAdjustedRemainingTime.collectAsState()
           val seekbarStyle by appearancePreferences.seekbarStyle.collectAsState()
+          val effectiveDuration = if (preciseDuration > 0f) preciseDuration else if (isLoadingFile) 0f else duration?.toFloat() ?: 0f
 
           // Calculate read-ahead position (current position + buffered cache time)
           // No keys for remember, derivedStateOf reactively tracks read dependencies
@@ -1216,82 +1286,99 @@ fun PlayerControls(
             derivedStateOf {
               val currentPos = position?.toFloat() ?: 0f
               val cacheDuration = demuxerCacheDuration ?: 0f
-              val totalDuration = if (preciseDuration > 0) preciseDuration else duration?.toFloat() ?: 0f
+              val totalDuration = effectiveDuration
               val isBuffering = cacheBufferingState ?: 0
 
-              // If cache duration is available and valid, use it (up to 60 seconds)
-              if (cacheDuration > 0.1f) {
+              // While seeking or file loading, reset read-ahead to current position to avoid showing stale buffer
+              if (seeking == true || isLoadingFile || isSeeking) {
+                currentPos
+              } else if (cacheDuration > 0.1f) {
                 (currentPos + cacheDuration).coerceAtMost(totalDuration)
-              } else if (isBuffering > 0 && isBuffering < 100) {
-                // Show estimated buffer when actively buffering (up to 60 seconds)
+              } else if (isBuffering in 1..99) {
                 val estimatedBuffer = (isBuffering / 100f) * 60f
                 (currentPos + estimatedBuffer).coerceAtMost(totalDuration)
               } else {
-                // When not actively buffering and cache is full, show 1 minute buffer
-                (currentPos + 60f).coerceAtMost(totalDuration)
+                currentPos
               }
             }
           }
 
-          SeekbarWithTimers(
-            position = { precisePosition },
-            duration = if (preciseDuration > 0) preciseDuration else duration?.toFloat() ?: 0f,
-            onValueChange = { newValue ->
-              if (dragStartValue == -1f) {
-                dragStartValue = precisePosition
-                changeCount = 0
-              }
-              changeCount++
-              isSeeking = true
-              resetControlsTimestamp = System.currentTimeMillis()
+          key(playlistIndex, mediaIdentifier.ifBlank { mediaTitle }) {
+            SeekbarWithTimers(
+              position = { precisePosition },
+              duration = effectiveDuration,
+              onValueChange = { newValue ->
+                if (dragStartValue == -1f) {
+                  dragStartValue = precisePosition
+                  changeCount = 0
+                  wasPlayingBeforeSeek = (paused == false)
+                  if (wasPlayingBeforeSeek) {
+                    runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                  }
+                }
+                changeCount++
+                isSeeking = true
+                resetControlsTimestamp = System.currentTimeMillis()
 
-              val durationFloat = if (preciseDuration > 0) preciseDuration else duration?.toFloat() ?: 0f
-              val threshold = (durationFloat * 0.08f).coerceIn(15f, 400f)
-              val close = enableReleaseToCancel && changeCount > 1 && abs(newValue - dragStartValue) < threshold
+                val durationFloat = effectiveDuration
+                val threshold = (durationFloat * 0.08f).coerceIn(15f, 400f)
+                // Suppress release-to-cancel when the seek TARGET is the very start of the file
+                // (00:00:00). Small fixed zone, NOT the duration-scaled threshold, so it never
+                // blocks cancel mid-file on long videos.
+                val seekingToStart = newValue <= EDGE_EPSILON_SECONDS
+                val close = enableReleaseToCancel && changeCount > 1 && !seekingToStart && abs(newValue - dragStartValue) < threshold
 
-              if (close) {
-                isCloseToStart = true
-                viewModel.playerUpdate.value = PlayerUpdates.ShowText("Release to cancel")
-              } else {
+                if (close) {
+                  isCloseToStart = true
+                  viewModel.playerUpdate.value = PlayerUpdates.ShowText("Release to cancel")
+                } else {
+                  if (isCloseToStart) {
+                    isCloseToStart = false
+                    viewModel.playerUpdate.value = PlayerUpdates.None
+                  }
+                }
+                viewModel.seekTo(newValue.toInt())
+                viewModel.autoHideControls()
+              },
+              onValueChangeFinished = {
                 if (isCloseToStart) {
-                  isCloseToStart = false
+                  viewModel.seekTo(dragStartValue.toInt())
                   viewModel.playerUpdate.value = PlayerUpdates.None
                 }
-              }
-              viewModel.seekTo(newValue.toInt())
-              viewModel.autoHideControls()
-            },
-            onValueChangeFinished = {
-              if (isCloseToStart) {
-                viewModel.seekTo(dragStartValue.toInt())
-                viewModel.playerUpdate.value = PlayerUpdates.None
-              }
-              isSeeking = false
-              dragStartValue = -1f
-              isCloseToStart = false
-              changeCount = 0
-              resetControlsTimestamp = System.currentTimeMillis()
-              viewModel.showControls()
-            },
-            timersInverted = Pair(false, invertDuration),
-            durationTimerOnCLick = {
-              resetControlsTimestamp = System.currentTimeMillis()
-              playerPreferences.invertDuration.set(!invertDuration)
-            },
-            positionTimerOnClick = {},
-            chapters = chapters.toImmutableList(),
-            paused = paused ?: false,
-            readAheadValue = { readAheadPosition },
-            seekbarStyle = seekbarStyle,
-            loopStart = abLoopA?.toFloat(),
-            loopEnd = abLoopB?.toFloat(),
-            isGestureSeeking = isGestureSeeking,
-            isCancelActive = isCloseToStart
-          )
+                if (wasPlayingBeforeSeek) {
+                  runCatching { MPVLib.setPropertyBoolean("pause", false) }
+                }
+                isSeeking = false
+                dragStartValue = -1f
+                isCloseToStart = false
+                changeCount = 0
+                wasPlayingBeforeSeek = false
+                resetControlsTimestamp = System.currentTimeMillis()
+                viewModel.showControls()
+              },
+              timersInverted = Pair(false, invertDuration),
+              speed = { playbackSpeed },
+              speedAdjustedRemaining = speedAdjustedRemaining,
+              durationTimerOnCLick = {
+                resetControlsTimestamp = System.currentTimeMillis()
+                playerPreferences.invertDuration.set(!invertDuration)
+              },
+              positionTimerOnClick = {},
+              chapters = chapters.toImmutableList(),
+              bookmarks = bookmarks.map { it.toSegment() }.toImmutableList(),
+              paused = isPlaybackPaused,
+              readAheadValue = { readAheadPosition },
+              seekbarStyle = seekbarStyle,
+              loopStart = abLoopA?.toFloat(),
+              loopEnd = abLoopB?.toFloat(),
+              isGestureSeeking = isGestureSeeking,
+              isCancelActive = isCloseToStart
+            )
+          }
         }
 
         AnimatedVisibility(
-          visible = controlsShown && !areControlsLocked,
+          visible = controlsShown && !areControlsLocked && !areSlidersShown,
           enter =
             if (!reduceMotion) {
               slideInHorizontally(playerControlsEnterAnimationSpec()) { -it } +
@@ -1330,43 +1417,33 @@ fun PlayerControls(
               .constrainAs(topLeftControls) {
                 top.linkTo(parent.top, if (isPortrait) spacing.extraLarge else spacing.small)
                 start.linkTo(parent.start, spacing.large)
-                if (isPortrait) {
-                  width = Dimension.fillToConstraints
-                  end.linkTo(parent.end, spacing.large)
-                } else {
-                  width = Dimension.fillToConstraints
-                  end.linkTo(topRightControls.start, spacing.extraSmall)
-                }
+                width = Dimension.preferredWrapContent
+                end.linkTo(topRightControls.start, spacing.extraSmall)
+                horizontalBias = 0f
               },
         ) {
-          if (isPortrait) {
-            TopPlayerControlsPortrait(
-              mediaTitle = mediaTitle,
-              hideBackground = hideBackground,
-              onBackPress = onBackPress,
-              onOpenSheet = onOpenSheet,
-              viewModel = viewModel,
-            )
-          } else {
-            TopLeftPlayerControlsLandscape(
-              mediaTitle = mediaTitle,
-              hideBackground = hideBackground,
-              onBackPress = onBackPress,
-              onOpenSheet = onOpenSheet,
-              viewModel = viewModel,
-            )
-          }
+          LandscapeControlsRegion(
+            region = if (isPortrait) LayoutRegion.PORTRAIT_TOP_LEFT else LayoutRegion.TOP_LEFT,
+            nodes =
+              if (isPortrait) {
+                playerLayout[LayoutRegion.PORTRAIT_TOP_LEFT].nodes
+              } else {
+                playerLayout[LayoutRegion.TOP_LEFT].nodes
+              },
+            context = regionContext,
+            buttonSize = 38.dp,
+          )
         }
 
         AnimatedVisibility(
-          visible = controlsShown && !areControlsLocked && !isPortrait,
+          visible = controlsShown && !areControlsLocked && !areSlidersShown,
           enter =
-            if (!reduceMotion) {
-              slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
+          if (!reduceMotion) {
+            slideInHorizontally(playerControlsEnterAnimationSpec()) { it } +
                 fadeIn(playerControlsEnterAnimationSpec())
-            } else {
+          } else {
               fadeIn(playerControlsEnterAnimationSpec())
-            },
+          },
           exit =
             if (!reduceMotion) {
               slideOutHorizontally(playerControlsExitAnimationSpec()) { it } +
@@ -1396,27 +1473,35 @@ fun PlayerControls(
                 }
               )
               .constrainAs(topRightControls) {
-                top.linkTo(parent.top, spacing.small)
+                top.linkTo(parent.top, if (isPortrait) spacing.extraLarge else spacing.small)
                 end.linkTo(parent.end, spacing.large)
               },
         ) {
-          TopRightPlayerControlsLandscape(
-            buttons = topRightButtons,
-            chapters = chapters,
-            currentChapter = currentChapter,
-            isSpeedNonOne = isSpeedNonOne,
-            currentZoom = videoZoom,
-            aspect = aspect,
-            mediaTitle = mediaTitle,
-            hideBackground = hideBackground,
-            decoder = decoder,
-            playbackSpeed = playbackSpeed ?: 1f,
-            onBackPress = onBackPress,
-            onOpenSheet = onOpenSheet,
-            onOpenPanel = onOpenPanel,
-            viewModel = viewModel,
-            activity = activity,
-          )
+          if (isPortrait) {
+            val regionNodes = playerLayout[LayoutRegion.PORTRAIT_TOP_RIGHT].nodes
+            val hasButtons = regionNodes.any { it is LayoutNode.Group && it.buttons.isNotEmpty() || it is LayoutNode.Button }
+            val topRightNodes =
+              if (hasButtons) {
+                regionNodes
+              } else {
+                // Users who never saved a layout tree still get the historical More button; it is
+                // not baked into the tree so the editor can remove it.
+                listOf(LayoutNode.Button(button = xyz.mpv.rex.preferences.PlayerButton.MORE_OPTIONS))
+              }
+            LandscapeControlsRegion(
+              region = LayoutRegion.PORTRAIT_TOP_RIGHT,
+              nodes = topRightNodes,
+              context = regionContext,
+              buttonSize = 38.dp,
+              isPortrait = true,
+            )
+          } else {
+            LandscapeControlsRegion(
+              region = LayoutRegion.TOP_RIGHT,
+              nodes = playerLayout[LayoutRegion.TOP_RIGHT].nodes,
+              context = regionContext,
+            )
+          }
         }
 
         AnimatedVisibility(
@@ -1452,9 +1537,17 @@ fun PlayerControls(
               .constrainAs(bottomRightControls) {
                 if (isPortrait) {
                   if (bottomControlsBelowSeekbar) {
-                    bottom.linkTo(parent.bottom, spacing.large) // Space from screen bottom
+                    if (isPlaybackControlsAtBottom) {
+                      bottom.linkTo(playerPauseButton.top, spacing.smaller)
+                    } else {
+                      bottom.linkTo(parent.bottom, spacing.large) // Space from screen bottom
+                    }
                   } else {
-                    bottom.linkTo(seekbar.top, spacing.smaller) // Tight gap to seekbar
+                    if (isPlaybackControlsAtBottom) {
+                      bottom.linkTo(playerPauseButton.top, spacing.smaller)
+                    } else {
+                      bottom.linkTo(seekbar.top, spacing.smaller) // Tight gap to seekbar
+                    }
                   }
                   start.linkTo(parent.start, spacing.medium)
                   end.linkTo(parent.end, spacing.medium)
@@ -1465,46 +1558,25 @@ fun PlayerControls(
                   } else {
                     bottom.linkTo(seekbar.top, spacing.small)
                   }
+                  // Self-contained right edge: wrap to content and pin to the right. No start link and
+                  // no fillToConstraints, so this never overflows and never depends on a neighbour.
                   end.linkTo(parent.end, spacing.medium)
+                  width = Dimension.preferredWrapContent
                 }
               },
         ) {
           if (isPortrait) {
             BottomPlayerControlsPortrait(
-              buttons = portraitVisibleButtons,
-              chapters = chapters,
-              currentChapter = currentChapter,
-              isSpeedNonOne = isSpeedNonOne,
-              currentZoom = videoZoom,
-              aspect = aspect,
-              mediaTitle = mediaTitle,
-              hideBackground = hideBackground,
-              decoder = decoder,
-              playbackSpeed = playbackSpeed ?: 1f,
-              onBackPress = onBackPress,
-              onOpenSheet = onOpenSheet,
-              onOpenPanel = onOpenPanel,
-              viewModel = viewModel,
-              activity = activity,
-              bottomPadding = if (bottomControlsBelowSeekbar) spacing.medium else 0.dp,
+              nodes = portraitNodes,
+              context = regionContext,
+              bottomPadding = if (bottomControlsBelowSeekbar && !isPlaybackControlsAtBottom) spacing.medium else 0.dp,
             )
           } else {
-            BottomRightPlayerControlsLandscape(
-              buttons = bottomRightButtons,
-              chapters = chapters,
-              currentChapter = currentChapter,
-              isSpeedNonOne = isSpeedNonOne,
-              currentZoom = videoZoom,
-              aspect = aspect,
-              mediaTitle = mediaTitle,
-              hideBackground = hideBackground,
-              decoder = decoder,
-              playbackSpeed = playbackSpeed ?: 1f,
-              onBackPress = onBackPress,
-              onOpenSheet = onOpenSheet,
-              onOpenPanel = onOpenPanel,
-              viewModel = viewModel,
-              activity = activity,
+            LandscapeControlsRegion(
+              region = LayoutRegion.BOTTOM_RIGHT,
+              nodes = playerLayout[LayoutRegion.BOTTOM_RIGHT].nodes,
+              context = regionContext,
+              horizontalAlignment = Alignment.End,
             )
           }
         }
@@ -1547,32 +1619,21 @@ fun PlayerControls(
                   // Bottom controls above seekbar
                   bottom.linkTo(seekbar.top, spacing.small)
                 }
+                // Self-contained left edge: wrap to content and pin to the left. No end link (which
+                // would stretch it full width) and no dependency on BOTTOM_RIGHT's start.
                 start.linkTo(parent.start, spacing.medium)
-                width = Dimension.fillToConstraints
-                end.linkTo(bottomRightControls.start, spacing.small)
+                width = Dimension.preferredWrapContent
               },
         ) {
-          BottomLeftPlayerControlsLandscape(
-            buttons = bottomLeftButtons,
-            chapters = chapters,
-            currentChapter = currentChapter,
-            isSpeedNonOne = isSpeedNonOne,
-            currentZoom = videoZoom,
-            aspect = aspect,
-            mediaTitle = mediaTitle,
-            hideBackground = hideBackground,
-            decoder = decoder,
-            playbackSpeed = playbackSpeed ?: 1f,
-            onBackPress = onBackPress,
-            onOpenSheet = onOpenSheet,
-            onOpenPanel = onOpenPanel,
-            viewModel = viewModel,
-            activity = activity,
+          LandscapeControlsRegion(
+            region = LayoutRegion.BOTTOM_LEFT,
+            nodes = playerLayout[LayoutRegion.BOTTOM_LEFT].nodes,
+            context = regionContext,
           )
         }
 
         AnimatedVisibility(
-          visible = currentPlayerUpdate is PlayerUpdates.SpeedLockHint,
+          visible = currentPlayerUpdate is PlayerUpdates.SpeedLockHint && !areSlidersShown,
           enter = fadeIn(playerControlsEnterAnimationSpec()),
           exit = fadeOut(playerControlsExitAnimationSpec()),
           modifier = Modifier.constrainAs(playerLockHint) {
@@ -1587,117 +1648,121 @@ fun PlayerControls(
         }
 
         AnimatedVisibility(
-          visible = isABLoopExpanded,
-          enter = fadeIn(tween(200)) + slideInHorizontally(initialOffsetX = { it }),
-          exit = fadeOut(tween(200)) + slideOutHorizontally(targetOffsetX = { it }),
+          // Hide with the rest of the OSD; the loop keeps running in mpv, and the panel comes
+          // back (still expanded) on the next tap. A/B points are edited from the visible controls.
+          visible = isABLoopExpanded && areButtonsVisible,
+          enter =
+            if (!reduceMotion) {
+              fadeIn(tween(200)) + slideInHorizontally(initialOffsetX = { it })
+            } else {
+              EnterTransition.None
+            },
+          exit =
+            if (!reduceMotion) {
+              fadeOut(tween(200)) + slideOutHorizontally(targetOffsetX = { it })
+            } else {
+              ExitTransition.None
+            },
           modifier = Modifier.constrainAs(floatingABLoop) {
             end.linkTo(parent.end, spacing.extraLarge)
             top.linkTo(parent.top)
             bottom.linkTo(parent.bottom)
             verticalBias = abLoopVerticalBias
           }
+            .offset(y = (-16).dp)
         ) {
-          val buttonSize = 40.dp
-          Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-            modifier = Modifier.height(buttonSize),
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 4.dp),
+          val itemShape = RoundedCornerShape(14.dp)
+          val buttonSize = 38.dp
+          ControlsGroup {
+            Surface(
+              shape = itemShape,
+              color = if (abLoopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+              modifier = Modifier
+                .height(buttonSize)
+                .widthIn(min = buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = { viewModel.setLoopA() }),
             ) {
-
-              Surface(
-                shape = CircleShape,
-                color = if (abLoopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
-                modifier = Modifier
-                  .height(buttonSize - 4.dp)
-                  .widthIn(min = buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = { viewModel.setLoopA() }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Text(
-                    text = if (abLoopA != null) viewModel.formatTimestamp(abLoopA!!) else "A",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (abLoopA != null) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = if (abLoopA != null) 8.dp else 0.dp),
-                  )
-                }
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = if (abLoopA != null) viewModel.formatTimestamp(abLoopA!!) else "A",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = if (abLoopA != null) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.padding(horizontal = if (abLoopA != null) 8.dp else 0.dp),
+                )
               }
+            }
 
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                modifier = Modifier
-                  .size(buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = {
-                    viewModel.clearABLoop()
-                    viewModel.toggleABLoopExpanded()
-                  }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Clear Loop",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                  )
-                }
+            Surface(
+              shape = itemShape,
+              color = Color.Transparent,
+              modifier = Modifier
+                .size(buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = {
+                  viewModel.clearABLoop()
+                  viewModel.toggleABLoopExpanded()
+                }),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = "Clear Loop",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(16.dp),
+                )
               }
+            }
 
-              Surface(
-                shape = CircleShape,
-                color = if (abLoopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
-                modifier = Modifier
-                  .height(buttonSize - 4.dp)
-                  .widthIn(min = buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = { viewModel.setLoopB() }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Text(
-                    text = if (abLoopB != null) viewModel.formatTimestamp(abLoopB!!) else "B",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (abLoopB != null) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = if (abLoopB != null) 8.dp else 0.dp),
-                  )
-                }
+            Surface(
+              shape = itemShape,
+              color = if (abLoopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+              modifier = Modifier
+                .height(buttonSize)
+                .widthIn(min = buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = { viewModel.setLoopB() }),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = if (abLoopB != null) viewModel.formatTimestamp(abLoopB!!) else "B",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = if (abLoopB != null) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.padding(horizontal = if (abLoopB != null) 8.dp else 0.dp),
+                )
               }
+            }
 
-              val context = LocalContext.current
-              val canCut = abLoopA != null && abLoopB != null
-              Surface(
-                shape = CircleShape,
-                color = if (canCut) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, if (canCut) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                modifier = Modifier
-                  .size(buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = {
-                    viewModel.cutABLoopClip(context)
-                  }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Default.ContentCut,
-                    contentDescription = stringResource(R.string.ab_loop_cut_clip),
-                    tint = if (canCut) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    modifier = Modifier.size(16.dp),
-                  )
-                }
+            val context = LocalContext.current
+            val canCut = abLoopA != null && abLoopB != null
+            Surface(
+              shape = itemShape,
+              color = if (canCut) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+              modifier = Modifier
+                .size(buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = {
+                  if (canCut) {
+                    onOpenSheet(Sheets.ClipExport)
+                  } else {
+                    android.widget.Toast.makeText(context, context.getString(R.string.ab_loop_set_both_points), android.widget.Toast.LENGTH_SHORT).show()
+                  }
+                }),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.ContentCut,
+                  contentDescription = stringResource(R.string.ab_loop_cut_clip),
+                  tint = if (canCut) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                  modifier = Modifier.size(16.dp),
+                )
               }
             }
           }
         }
 
         AnimatedVisibility(
-          visible = isFrameNavigationExpanded,
+          visible = isFrameNavigationExpanded && !areSlidersShown,
           enter = fadeIn(tween(200)) + slideInHorizontally(initialOffsetX = { it }),
           exit = fadeOut(tween(200)) + slideOutHorizontally(targetOffsetX = { it }),
           modifier = Modifier
@@ -1705,138 +1770,132 @@ fun PlayerControls(
               end.linkTo(parent.end, spacing.extraLarge)
               top.linkTo(parent.top)
               bottom.linkTo(parent.bottom)
-              verticalBias = abLoopVerticalBias
+              verticalBias = floatingPanelVerticalBias
             }
             .offset(y = frameNavYOffset)
         ) {
-          val buttonSize = 40.dp
+          val itemShape = RoundedCornerShape(14.dp)
+          val buttonSize = 38.dp
           val context = LocalContext.current
-          Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-            modifier = Modifier.height(buttonSize),
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 4.dp),
+          ControlsGroup {
+            // Previous frame button
+            Surface(
+              shape = itemShape,
+              color = Color.Transparent,
+              modifier = Modifier
+                .size(buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = {
+                  viewModel.frameStepBackward()
+                }),
             ) {
-              // Previous frame button
-              Surface(
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                  .size(buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = {
-                    viewModel.frameStepBackward()
-                  }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Default.FastRewind,
-                    contentDescription = "Previous Frame",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                  )
-                }
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.FastRewind,
+                  contentDescription = "Previous Frame",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(24.dp),
+                )
               }
+            }
 
-              // Camera / Loading button
-              if (isSnapshotLoading) {
-                Surface(
-                  shape = CircleShape,
-                  color = Color.Transparent,
-                  modifier = Modifier.size(buttonSize - 4.dp),
-                ) {
-                  Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(16.dp),
-                      strokeWidth = 2.dp,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                  }
-                }
-              } else {
-                @OptIn(ExperimentalFoundationApi::class)
-                Surface(
-                  shape = CircleShape,
-                  color = Color.Transparent,
-                  modifier = Modifier
-                    .size(buttonSize - 4.dp)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                      onClick = {
-                        viewModel.takeSnapshot(context)
-                      },
-                      onLongClick = { onOpenSheet(Sheets.FrameNavigation) },
-                    ),
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector = Icons.Default.CameraAlt,
-                      contentDescription = "Take Screenshot",
-                      tint = MaterialTheme.colorScheme.onSurface,
-                      modifier = Modifier.size(24.dp),
-                    )
-                  }
-                }
-              }
-
-              // Next frame button
+            // Camera / Loading button
+            if (isSnapshotLoading) {
               Surface(
-                shape = CircleShape,
+                shape = itemShape,
                 color = Color.Transparent,
-                modifier = Modifier
-                  .size(buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = {
-                    viewModel.frameStepForward()
-                  }),
+                modifier = Modifier.size(buttonSize),
               ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Default.FastForward,
-                    contentDescription = "Next Frame",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                  )
-                }
-              }
-
-              // Close button
-              Surface(
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                  .size(buttonSize - 4.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = {
-                    viewModel.toggleFrameNavigationExpanded()
-                  }),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close Frame Nav",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                  CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onSurface,
                   )
                 }
+              }
+            } else {
+              @OptIn(ExperimentalFoundationApi::class)
+              Surface(
+                shape = itemShape,
+                color = Color.Transparent,
+                modifier = Modifier
+                  .size(buttonSize)
+                  .clip(itemShape)
+                  .combinedClickable(
+                    onClick = {
+                      viewModel.takeSnapshot(context)
+                    },
+                    onLongClick = { onOpenSheet(Sheets.FrameNavigation) },
+                  ),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Default.CameraAlt,
+                    contentDescription = "Take Screenshot",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                  )
+                }
+              }
+            }
+
+            // Next frame button
+            Surface(
+              shape = itemShape,
+              color = Color.Transparent,
+              modifier = Modifier
+                .size(buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = {
+                  viewModel.frameStepForward()
+                }),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.FastForward,
+                  contentDescription = "Next Frame",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(24.dp),
+                )
+              }
+            }
+
+            // Close button
+            Surface(
+              shape = itemShape,
+              color = Color.Transparent,
+              modifier = Modifier
+                .size(buttonSize)
+                .clip(itemShape)
+                .clickable(onClick = {
+                  viewModel.toggleFrameNavigationExpanded()
+                }),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = "Close Frame Nav",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(16.dp),
+                )
               }
             }
           }
         }
       }
+      }
      }
     }
 
     val sheetShown by viewModel.sheetShown.collectAsState()
+    val currentStopLineup by viewModel.currentStopLineup.collectAsState()
     val subtitles by viewModel.subtitleTracks.collectAsState(persistentListOf())
     val audioTracks by viewModel.audioTracks.collectAsState(persistentListOf())
+    val alternateAudio by viewModel.availableAlternateAudio.collectAsState(persistentListOf())
     val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
     val speedPresets by playerPreferences.speedPresets.collectAsState()
+    val speedCyclePresets by playerPreferences.speedCyclePresets.collectAsState()
 
     PlayerSheets(
       viewModel = viewModel,
@@ -1849,31 +1908,82 @@ fun PlayerControls(
       audioTracks = audioTracks.toImmutableList(),
       onAddAudio = viewModel::addAudio,
       onSelectAudio = {
-        if (MPVLib.getPropertyInt("aid") == it.id) {
-          MPVLib.setPropertyBoolean("aid", false)
-          TrackSelector.rememberAudioTrack(null, null)
-        } else {
-          MPVLib.setPropertyInt("aid", it.id)
-          TrackSelector.rememberAudioTrack(it.title, it.lang)
-        }
+        viewModel.selectAudioTrack(it.id, it.title, it.lang)
       },
+      alternateAudio = alternateAudio.toImmutableList(),
+      onSelectAlternateAudio = viewModel::selectAlternateAudio,
       chapter = chapters.getOrNull(currentChapter ?: 0),
       chapters = chapters.toImmutableList(),
-      onSeekToChapter = {
-        MPVLib.setPropertyInt("chapter", it)
-        viewModel.unpause()
+      currentChapterIndex = currentChapter ?: 0,
+      onSeekToChapter = { chapterIndex ->
+        hideControlsAfterSheetDismiss = true
+        viewModel.seekToChapter(chapterIndex)
       },
+      activeStop = currentStopLineup.active,
+      onAddBookmarkHere = { viewModel.addBookmark() },
+      onSeekToBookmark = viewModel::seekToBookmark,
+      onRenameBookmark = viewModel::renameBookmark,
+      onDeleteBookmark = viewModel::deleteBookmark,
       decoder = decoder,
       onUpdateDecoder = { MPVLib.setPropertyString("hwdec", it.value) },
-      speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
-      onSpeedChange = { MPVLib.setPropertyFloat("speed", it.toFixed(2)) },
+      speed = playbackSpeed,
+      onSpeedChange = { viewModel.setBaseSpeed(it.toFixed(2)) },
       onMakeDefaultSpeed = { playerPreferences.defaultSpeed.set(it.toFixed(2)) },
-      onAddSpeedPreset = { playerPreferences.speedPresets += it.toFixed(2).toString() },
-      onRemoveSpeedPreset = { playerPreferences.speedPresets -= it.toFixed(2).toString() },
-      onResetSpeedPresets = playerPreferences.speedPresets::delete,
-      speedPresets = speedPresets.map { it.toFloat() }.sorted(),
+      onAddSpeedPreset = { targetSpeed ->
+        val formatted = targetSpeed.toFixed(2).toString()
+        val current = playerPreferences.speedPresets.get()
+        if (current.none { (it.toFloatOrNull() ?: -1f).let { f -> kotlin.math.abs(f - targetSpeed) < 0.01f } }) {
+          playerPreferences.speedPresets.set(current + formatted)
+        }
+        val currentCycle = playerPreferences.speedCyclePresets.get()
+        if (currentCycle.none { (it.toFloatOrNull() ?: -1f).let { f -> kotlin.math.abs(f - targetSpeed) < 0.01f } }) {
+          playerPreferences.speedCyclePresets.set(currentCycle + formatted)
+        }
+      },
+      onRemoveSpeedPreset = { targetSpeed ->
+        val current = playerPreferences.speedPresets.get()
+        playerPreferences.speedPresets.set(
+          current.filterNot {
+            val f = it.toFloatOrNull() ?: return@filterNot false
+            kotlin.math.abs(f - targetSpeed) < 0.01f
+          }.toSet()
+        )
+        val currentCycle = playerPreferences.speedCyclePresets.get()
+        playerPreferences.speedCyclePresets.set(
+          currentCycle.filterNot {
+            val f = it.toFloatOrNull() ?: return@filterNot false
+            kotlin.math.abs(f - targetSpeed) < 0.01f
+          }.toSet()
+        )
+      },
+      onToggleSpeedCyclePreset = { targetSpeed ->
+        val currentCycle = playerPreferences.speedCyclePresets.get()
+        val isAlreadyInCycle = currentCycle.any {
+          val f = it.toFloatOrNull() ?: return@any false
+          kotlin.math.abs(f - targetSpeed) < 0.01f
+        }
+        if (isAlreadyInCycle) {
+          if (currentCycle.size > 1) {
+            playerPreferences.speedCyclePresets.set(
+              currentCycle.filterNot {
+                val f = it.toFloatOrNull() ?: return@filterNot false
+                kotlin.math.abs(f - targetSpeed) < 0.01f
+              }.toSet()
+            )
+          }
+        } else {
+          val formatted = targetSpeed.toFixed(2).toString()
+          playerPreferences.speedCyclePresets.set(currentCycle + formatted)
+        }
+      },
+      onResetSpeedPresets = {
+        playerPreferences.speedPresets.delete()
+        playerPreferences.speedCyclePresets.delete()
+      },
+      speedPresets = speedPresets.mapNotNull { it.toFloatOrNull() }.sorted(),
+      speedCyclePresets = speedCyclePresets.mapNotNull { it.toFloatOrNull() }.sorted(),
       onResetDefaultSpeed = {
-        MPVLib.setPropertyFloat("speed", playerPreferences.defaultSpeed.deleteAndGet().toFixed(2))
+        viewModel.setBaseSpeed(playerPreferences.defaultSpeed.deleteAndGet().toFixed(2))
       },
       sleepTimerTimeRemaining = sleepTimerTimeRemaining,
       onStartSleepTimer = viewModel::startTimer,
@@ -1887,6 +1997,55 @@ fun PlayerControls(
       panelShown = panel,
       onDismissRequest = { onOpenPanel(Panels.None) },
     )
+
+    if (isEditingLayout) {
+      val configurationForEditor = LocalConfiguration.current
+      val editorIsPortrait =
+        configurationForEditor.orientation == ORIENTATION_PORTRAIT
+      val editorAspect by viewModel.videoAspect.collectAsState()
+      val editorZoom by viewModel.videoZoom.collectAsState()
+      val editorActivity = LocalActivity.current as PlayerActivity
+      LayoutEditorHost(
+        viewModel = viewModel,
+        appearancePreferences = appearancePreferences,
+        gradientOpacity = playerGradientOpacity,
+        snapshot =
+          LayoutEditorSnapshot(
+            layout = playerLayout,
+            isPortrait = editorIsPortrait,
+            viewModel = viewModel,
+            mediaTitle = mediaTitle,
+            buttonContext =
+              PlayerButtonContext(
+                chapters = chapters,
+                currentChapter = currentChapter,
+                isSpeedNonOne = isSpeedNonOne,
+                currentZoom = editorZoom,
+                aspect = editorAspect,
+                mediaTitle = mediaTitle,
+                hideBackground = hideBackground,
+                decoder = decoder,
+                playbackSpeed = playbackSpeed,
+                isSkippingSilence = isSkippingSilence,
+                onBackPress = onBackPress,
+                onOpenSheet = onOpenSheet,
+                onOpenPanel = onOpenPanel,
+                viewModel = viewModel,
+                activity = editorActivity,
+              ),
+          ),
+      )
+    }
+
+    val resumePrompt by viewModel.resumePrompt.collectAsState()
+    resumePrompt?.let { promptData ->
+      ResumePlaybackPromptDialog(
+        promptData = promptData,
+        onConfirmResume = { pos -> viewModel.confirmResume(pos) },
+        onRestart = { viewModel.restartFromBeginning() },
+        onDismiss = { viewModel.dismissResumePrompt() },
+      )
+    }
   }
 }
 

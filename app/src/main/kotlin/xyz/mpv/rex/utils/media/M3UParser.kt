@@ -76,8 +76,8 @@ object M3UParser {
     try {
       Log.d(TAG, "Parsing M3U playlist from URI: $uri")
       
-      // content:// uses its provider; file:// and schemeless paths may be supplied by
-      // resolveUri() for local files, so read those directly instead of asking a provider.
+      // content:// goes through the provider; file:// and schemeless bare paths
+      // (what resolveUri() hands back for local files) read the file directly.
       val inputStream = when (uri.scheme) {
         "file", null -> uri.path?.let { java.io.File(it).inputStream() }
         else -> context.contentResolver.openInputStream(uri)
@@ -88,7 +88,7 @@ object M3UParser {
         }
       } ?: return@withContext M3UParseResult.Error("Failed to open file")
 
-      // Provider metadata can fail for file/bare URIs; filename lookup is non-fatal.
+      // Get filename for playlist name (non-fatal: providers may reject file/bare URIs)
       val filename = runCatching {
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
           val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)

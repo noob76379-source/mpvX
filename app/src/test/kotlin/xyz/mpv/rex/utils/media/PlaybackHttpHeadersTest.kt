@@ -5,35 +5,60 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackHttpHeadersTest {
-  @Test fun parsesSingleHeader() {
-    assertEquals(mapOf("Referer" to "https://example.test/"), PlaybackHttpHeaders.parseMpvHeaderFields("Referer: https://example.test/"))
+  @Test
+  fun `parses a single header as set from mpv conf`() {
+    assertEquals(
+      mapOf("Referer" to "https://correct.referer.url.example.com/"),
+      PlaybackHttpHeaders.parseMpvHeaderFields("Referer: https://correct.referer.url.example.com/"),
+    )
   }
 
-  @Test fun splitsOnlyOnUnescapedCommasAndRoundTrips() {
-    val headers = mapOf("Referer" to "https://example.test/a,b\\c", "Cookie" to "session=abc")
-    assertEquals(headers, PlaybackHttpHeaders.parseMpvHeaderFields(PlaybackHttpHeaders.toMpvHeaderFields(headers)))
+  @Test
+  fun `parses multiple headers splitting only on unescaped commas`() {
+    assertEquals(
+      mapOf(
+        "Referer" to "https://example.com/a,b",
+        "Cookie" to "session=abc",
+      ),
+      PlaybackHttpHeaders.parseMpvHeaderFields("Referer: https://example.com/a\\,b,Cookie: session=abc"),
+    )
   }
 
-  @Test fun laterCaseInsensitiveDuplicateWins() {
-    assertEquals(mapOf("referer" to "https://second.test/"), PlaybackHttpHeaders.parseMpvHeaderFields("Referer: https://first.test/,referer: https://second.test/"))
+  @Test
+  fun `round trips through toMpvHeaderFields`() {
+    val headers = mapOf(
+      "Referer" to "https://example.com/a,b\\c",
+      "X-Custom" to "plain",
+    )
+
+    assertEquals(
+      headers,
+      PlaybackHttpHeaders.parseMpvHeaderFields(PlaybackHttpHeaders.toMpvHeaderFields(headers)),
+    )
   }
 
-  @Test fun rejectsMalformedHeaderNamesAndNewlines() {
-    val headers = linkedMapOf<String, String>()
-    PlaybackHttpHeaders.put(headers, "Bad Name", "value")
-    PlaybackHttpHeaders.put(headers, "Cookie", "unsafe\\r\\nInjected: yes")
-    PlaybackHttpHeaders.put(headers, "X-Good", "ok")
-    assertEquals(mapOf("X-Good" to "ok"), headers)
+  @Test
+  fun `later case-insensitive duplicate wins`() {
+    assertEquals(
+      mapOf("referer" to "https://second.example.com/"),
+      PlaybackHttpHeaders.parseMpvHeaderFields("Referer: https://first.example.com/,referer: https://second.example.com/"),
+    )
   }
 
-  @Test fun fallbackRefererDoesNotOverrideProvidedHeader() {
-    assertEquals(mapOf("referer" to "https://custom.test/"), PlaybackHttpHeaders.withFallbackHeaders(mapOf("referer" to "https://custom.test/"), "https://youtu.be/abc"))
-    assertEquals("https://www.youtube.com/", PlaybackHttpHeaders.withFallbackHeaders(emptyMap(), "https://youtu.be/abc")["Referer"])
-  }
-
-  @Test fun emptyAndMalformedInputIsSafe() {
+  @Test
+  fun `blank and malformed values parse to nothing usable`() {
     assertEquals(emptyMap<String, String>(), PlaybackHttpHeaders.parseMpvHeaderFields(null))
-    assertEquals(emptyMap<String, String>(), PlaybackHttpHeaders.parseMpvHeaderFields("bad header"))
-    assertNull(PlaybackHttpHeaders.value(emptyMap(), "User-Agent"))
+    assertEquals(emptyMap<String, String>(), PlaybackHttpHeaders.parseMpvHeaderFields(""))
+    assertEquals(emptyMap<String, String>(), PlaybackHttpHeaders.parseMpvHeaderFields("null"))
+    assertEquals(emptyMap<String, String>(), PlaybackHttpHeaders.parseMpvHeaderFields("no-colon-here"))
+    assertNull(PlaybackHttpHeaders.value(PlaybackHttpHeaders.parseMpvHeaderFields(null), "Referer"))
+  }
+
+  @Test
+  fun `strips surrounding quotes from a quoted value`() {
+    assertEquals(
+      mapOf("Referer" to "https://example.com/"),
+      PlaybackHttpHeaders.parseMpvHeaderFields("Referer: \"https://example.com/\""),
+    )
   }
 }

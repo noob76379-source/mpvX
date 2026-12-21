@@ -2,14 +2,18 @@ package xyz.mpv.rex.utils.media
 
 import android.net.Uri
 
-/** Parsing, serialization, and sanitization for MPV HTTP playback headers. */
+/**
+ * Header parsing, serialization, and sanitization for MPV HTTP playback.
+ */
 object PlaybackHttpHeaders {
-  private val headerNamePattern = Regex("^[A-Za-z0-9!#$%&'*+.^_|~-]+$")
+  private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
   fun fromFlatPairs(values: Array<String>?): Map<String, String> {
     if (values == null) return emptyMap()
     val headers = linkedMapOf<String, String>()
-    values.asList().chunked(2).forEach { pair -> if (pair.size == 2) put(headers, pair[0], pair[1]) }
+    values.asList().chunked(2).forEach { pair ->
+      if (pair.size == 2) put(headers, pair[0], pair[1])
+    }
     return headers
   }
 
@@ -19,28 +23,45 @@ object PlaybackHttpHeaders {
     return headers
   }
 
-  fun value(headers: Map<String, String>, name: String): String? =
-    headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+  fun value(
+    headers: Map<String, String>,
+    name: String,
+  ): String? = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
   fun userAgent(headers: Map<String, String>): String? = value(headers, "User-Agent")
 
   fun toMpvHeaderFields(headers: Map<String, String>): String =
-    headers.entries.filterNot { it.key.equals("User-Agent", ignoreCase = true) }
-      .joinToString(",") { (name, value) -> name + ": " + escapeMpvListValue(value) }
+    headers.entries
+      .filterNot { it.key.equals("User-Agent", ignoreCase = true) }
+      .joinToString(",") { (name, value) -> "$name: ${escapeMpvListValue(value)}" }
 
-  fun put(target: MutableMap<String, String>, rawName: String, rawValue: String) {
+  fun put(
+    target: MutableMap<String, String>,
+    rawName: String,
+    rawValue: String,
+  ) {
     val name = rawName.trim()
     val value = rawValue.trim()
     if (!headerNamePattern.matches(name) || value.any { it == '\r' || it == '\n' || it == '\u0000' }) return
-    target.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(target::remove)
+    target.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let { existing -> target.remove(existing) }
     target[name] = value
   }
 
   fun escapeMpvListValue(value: String): String =
-    value.replace("\\", "\\\\").replace(",", "\\,")
+    value
+      .replace("\\", "\\\\")
+      .replace(",", "\\,")
 
+  /**
+   * Parses an mpv `http-header-fields` list value ("Name: value,Other: value")
+   * back into a header map. Backslash-escaped commas/backslashes inside values
+   * (see [escapeMpvListValue]) are unescaped so a round trip is lossless.
+   * Used to recover the headers the user set via `http-header-fields` in
+   * mpv.conf, which libmpv applies to the property at init.
+   */
   fun parseMpvHeaderFields(value: String?): Map<String, String> {
     if (value.isNullOrBlank()) return emptyMap()
+
     val tokens = mutableListOf<String>()
     val current = StringBuilder()
     var i = 0
@@ -54,10 +75,13 @@ object PlaybackHttpHeaders {
       if (c == ',') {
         tokens += current.toString()
         current.clear()
-      } else current.append(c)
+      } else {
+        current.append(c)
+      }
       i++
     }
     tokens += current.toString()
+
     val result = linkedMapOf<String, String>()
     for (token in tokens) {
       val separator = token.indexOf(':')
@@ -73,18 +97,26 @@ object PlaybackHttpHeaders {
 
   fun withFallbackHeaders(headers: Map<String, String>, playableUriStr: String?): Map<String, String> {
     if (playableUriStr.isNullOrBlank()) return headers
-    return withFallbackHeaders(headers, runCatching { Uri.parse(playableUriStr) }.getOrNull())
+    val uri = runCatching { Uri.parse(playableUriStr) }.getOrNull()
+    return withFallbackHeaders(headers, uri)
   }
 
+  /**
+   * Ensures essential headers like Referer are populated for known streaming domains
+   * if omitted by the extractor.
+   */
   fun withFallbackHeaders(headers: Map<String, String>, playableUri: Uri?): Map<String, String> {
     if (playableUri == null) return headers
     val result = headers.toMutableMap()
     val host = playableUri.host?.lowercase().orEmpty()
-    if (result.keys.none { it.equals("Referer", ignoreCase = true) }) {
+    val hasReferer = result.keys.any { it.equals("Referer", ignoreCase = true) }
+    if (!hasReferer) {
       if (host.contains("youtube.com") || host.contains("youtu.be")) {
         result["Referer"] = "https://www.youtube.com/"
       } else if (host.isNotBlank()) {
-        HttpUtils.extractRefererDomain(playableUri)?.let { result["Referer"] = it + "/" }
+        HttpUtils.extractRefererDomain(playableUri)?.let { ref ->
+          result["Referer"] = "$ref/"
+        }
       }
     }
     return result

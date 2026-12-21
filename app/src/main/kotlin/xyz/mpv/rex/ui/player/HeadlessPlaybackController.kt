@@ -148,6 +148,8 @@ class HeadlessPlaybackController(private val appContext: Context) : KoinComponen
         view.attachToExistingSession()
         MPVLib.setPropertyString("vo", "null")
       }
+      // Keep deep-buffer AudioTrack in headless/background mode for lower power draw.
+      runCatching { MPVLib.setPropertyString("audiotrack-performance-mode", "none") }
       // BaseMPVView initializes with idle=once. A stopped headless session must stay alive so
       // the next loadfile can reuse the process-global native instance.
       MPVLib.setPropertyString("idle", "yes")
@@ -454,6 +456,13 @@ class HeadlessPlaybackController(private val appContext: Context) : KoinComponen
   }
 
   private fun handleEndOfFile() {
+    val duration = runCatching { MPVLib.getPropertyInt("duration") }.getOrNull() ?: 0
+    val pos = runCatching { MPVLib.getPropertyInt("time-pos") }.getOrNull() ?: 0
+    if (duration > 2 && pos < (duration - 3)) {
+      Log.w(TAG, "handleEndOfFile: ignoring spurious EOF in headless mode (pos=$pos, duration=$duration)")
+      return
+    }
+
     val repeatMode = playerPreferences.repeatMode.get()
     if (repeatMode == RepeatMode.ONE) {
       runCatching { MPVLib.command("seek", "0", "absolute") }
@@ -556,6 +565,7 @@ class HeadlessPlaybackController(private val appContext: Context) : KoinComponen
     ) { /* advance to first tag */ }
     val attrs = Xml.asAttributeSet(parser)
     return MPVView(appContext, attrs).apply {
+      preferLowLatencyAudio = false
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT,

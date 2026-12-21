@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
@@ -68,7 +69,10 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.animateFloatingActionButton
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -112,8 +117,10 @@ import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.presentation.components.pullrefresh.PullRefreshBox
 import xyz.mpv.rex.ui.browser.cards.FolderCard
 import xyz.mpv.rex.ui.browser.cards.VideoCard
+import xyz.mpv.rex.ui.browser.components.rememberHeaderNestedScroll
 import xyz.mpv.rex.ui.browser.components.BrowserBottomBar
 import xyz.mpv.rex.ui.browser.components.BrowserTopBar
+import xyz.mpv.rex.ui.browser.components.ContentSurfaceContainer
 import xyz.mpv.rex.ui.browser.components.UnifiedExplorerContent
 import xyz.mpv.rex.ui.browser.components.SelectionOverflowAction
 import xyz.mpv.rex.ui.browser.dialogs.AddToPlaylistDialog
@@ -130,6 +137,7 @@ import xyz.mpv.rex.utils.history.RecentlyPlayedOps
 import xyz.mpv.rex.ui.browser.states.EmptyState
 import xyz.mpv.rex.ui.browser.states.PermissionDeniedState
 import xyz.mpv.rex.ui.utils.LocalBackStack
+import xyz.mpv.rex.ui.utils.navigateBack
 import xyz.mpv.rex.utils.media.CopyPasteOps
 import xyz.mpv.rex.utils.media.MediaUtils
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,9 +148,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import my.nanihadesuka.compose.LazyColumnScrollbar
-import my.nanihadesuka.compose.ScrollbarSettings
+import androidx.compose.foundation.layout.fillMaxHeight
+import xyz.mpv.rex.ui.browser.components.FastScrollbar
 import org.koin.compose.koinInject
+import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.ui.motion.RexMotion
 
 /**
  * Root File System Browser screen - shows storage volumes
@@ -163,6 +173,7 @@ object FileSystemBrowserRootScreen : xyz.mpv.rex.presentation.Screen {
 data class FileSystemDirectoryScreen(
   val path: String,
 ) : xyz.mpv.rex.presentation.Screen {
+
   @OptIn(ExperimentalPermissionsApi::class)
   @Composable
   override fun Content() {
@@ -183,6 +194,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
   val clipboardManager = LocalClipboardManager.current
   val browserPreferences = koinInject<BrowserPreferences>()
   val playerPreferences = koinInject<xyz.mpv.rex.preferences.PlayerPreferences>()
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val hidePlayFabShowInHeader by appearancePreferences.hidePlayFabShowInHeader.collectAsState()
   val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
   // ViewModel - use path parameter if provided, otherwise show roots
@@ -201,17 +214,23 @@ fun FileSystemBrowserScreen(path: String? = null) {
   val newVideoIds by viewModel.newVideoIds.collectAsState()
   val watchedVideoIds by viewModel.watchedVideoIds.collectAsState()
   val isLoading by viewModel.isLoading.collectAsState()
+  val hasLoaded by viewModel.hasLoaded.collectAsState()
   val uiSettings by viewModel.uiSettings.collectAsState()
   val error by viewModel.error.collectAsState()
   val isAtRoot by viewModel.isAtRoot.collectAsState()
   val breadcrumbs by viewModel.breadcrumbs.collectAsState()
   val playlistMode by playerPreferences.playlistMode.collectAsState()
+
+  // Pinned folders/files (issue #466). Collected from the app-wide repository so
+  // every directory shares the same pin set.
+  val pinnedPaths by viewModel.pinnedPathList.collectAsState(initial = emptyList())
   val itemsWereDeletedOrMoved by viewModel.itemsWereDeletedOrMoved.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
   val recentlyPlayedPaths by viewModel.recentlyPlayedPaths.collectAsState()
   val recentlyPlayedFilePaths by viewModel.recentlyPlayedFilePaths.collectAsState()
   val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
+  val showAudioFiles by browserPreferences.showAudioFiles.collectAsState()
 
   // Use standalone local states instead of CompositionLocal to avoid scroll issues with predictive back gesture
   val rememberedIndex = rememberSaveable { mutableIntStateOf(0) }
@@ -273,17 +292,17 @@ fun FileSystemBrowserScreen(path: String? = null) {
   // FAB visibility for scroll-based hiding
   val isFabVisible = remember { mutableStateOf(true) }
   val isFabExpanded = remember { mutableStateOf(false) }
+  val isMiniPlayerActive = xyz.mpv.rex.ui.browser.LocalMiniPlayerActive.current
+  LaunchedEffect(isMiniPlayerActive) {
+    if (isMiniPlayerActive) {
+      isFabExpanded.value = false
+    }
+  }
   
-  // Search state
+  // Selection info state
   var mediaInfoUri by remember { mutableStateOf<Uri?>(null) }
   var multiSelectionInfo by remember { mutableStateOf<Triple<Int, Long, Long>?>(null) }
   var multiSelectionUnit by remember { mutableStateOf("file") }
-  var searchQuery by rememberSaveable { mutableStateOf("") }
-  var isSearching by rememberSaveable { mutableStateOf(false) }
-  var searchResults by remember { mutableStateOf<List<FileSystemItem>>(emptyList()) }
-  var isSearchLoading by remember { mutableStateOf(false) }
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val focusRequester = remember { FocusRequester() }
   
   // Get navigation bar height from MainScreen
   val navigationBarHeight = xyz.mpv.rex.ui.browser.LocalNavigationBarHeight.current
@@ -297,6 +316,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
   // Bottom bar visibility state
   var showFloatingBottomBar by remember { mutableStateOf(false) }
   var showMarkAsSheet by remember { mutableStateOf(false) }
+  var showWebShareSheet by remember { mutableStateOf(false) }
 
   // Animation duration for responsive slide animations
   val animationDuration = 200
@@ -428,105 +448,14 @@ fun FileSystemBrowserScreen(path: String? = null) {
     }
   }
 
-  // Search functionality - recursive search through all subfolders
-  LaunchedEffect(isSearching) {
-    if (isSearching) {
-      focusRequester.requestFocus()
-      keyboardController?.show()
-    }
-  }
-
-  LaunchedEffect(searchQuery, isSearching, isAtRoot, items) {
-    if (isSearching && searchQuery.isNotBlank()) {
-      isSearchLoading = true
-      coroutineScope.launch {
-        try {
-          val results = if (isAtRoot) {
-            // At storage roots - search across all storage volumes AND their parent directories
-            val allResults = mutableListOf<FileSystemItem>()
-            
-            // Get unique parent directories from storage volumes
-            val parentDirectories = items.filterIsInstance<FileSystemItem.Folder>()
-              .map { it.path }
-              .mapNotNull { path ->
-                // Extract parent directory (e.g., /storage/emulated/0 from /storage/emulated/0/DCIM)
-                val parentPath = java.io.File(path).parent
-                parentPath
-              }
-              .distinct()
-            
-            // Search in parent directories (like /storage/emulated/0) directly
-            parentDirectories.forEach { parentPath ->
-              try {
-                Log.d("FileSystemBrowserScreen", "Searching in parent directory: $parentPath")
-                val parentResults = xyz.mpv.rex.ui.browser.filesystem.searchRecursively(context, parentPath, searchQuery)
-                Log.d("FileSystemBrowserScreen", "Found ${parentResults.size} results in parent $parentPath")
-                allResults.addAll(parentResults)
-              } catch (e: Exception) {
-                Log.e("FileSystemBrowserScreen", "Error searching parent directory $parentPath", e)
-              }
-            }
-            
-            // Also search in the storage volume folders themselves (existing behavior)
-            items.filterIsInstance<FileSystemItem.Folder>().forEach { storageVolume ->
-              try {
-                Log.d("FileSystemBrowserScreen", "Searching in storage volume: ${storageVolume.path}")
-                val rootResults = xyz.mpv.rex.ui.browser.filesystem.searchRecursively(context, storageVolume.path, searchQuery)
-                Log.d("FileSystemBrowserScreen", "Found ${rootResults.size} results in ${storageVolume.path}")
-                allResults.addAll(rootResults)
-              } catch (e: Exception) {
-                Log.e("FileSystemBrowserScreen", "Error searching volume ${storageVolume.path}", e)
-              }
-            }
-            
-            // Remove duplicates based on file path and filter by audio preference
-            val isAudioFilesVisible = browserPreferences.showAudioFiles.get()
-            val uniqueResults = allResults.distinctBy { item ->
-              when (item) {
-                is FileSystemItem.VideoFile -> item.video.path
-                is FileSystemItem.Folder -> item.path
-              }
-            }.filter { item ->
-              when (item) {
-                is FileSystemItem.VideoFile -> isAudioFilesVisible || !item.video.isAudio
-                is FileSystemItem.Folder -> isAudioFilesVisible || item.videoCount > 0
-              }
-            }
-            
-            Log.d("FileSystemBrowserScreen", "Total search results after deduplication: ${uniqueResults.size}")
-            uniqueResults
-          } else {
-            // In a specific directory - search from there
-            Log.d("FileSystemBrowserScreen", "Searching in directory: $currentPath")
-            val results = xyz.mpv.rex.ui.browser.filesystem.searchRecursively(context, currentPath, searchQuery)
-            Log.d("FileSystemBrowserScreen", "Found ${results.size} results in $currentPath")
-            results
-          }
-          searchResults = results
-        } catch (e: Exception) {
-          Log.e("FileSystemBrowserScreen", "Error during search", e)
-          searchResults = emptyList()
-        } finally {
-          isSearchLoading = false
-        }
-      }
-    } else {
-      searchResults = emptyList()
-    }
-  }
-
   // Optimized predictive back handler for immediate response
-  val shouldHandleBack = isInSelectionMode || isSearching || isFabExpanded.value
+  val shouldHandleBack = isInSelectionMode || isFabExpanded.value
   BackHandler(enabled = shouldHandleBack) {
     when {
       isFabExpanded.value -> isFabExpanded.value = false
       isInSelectionMode -> {
         folderSelectionManager.clear()
         videoSelectionManager.clear()
-      }
-      isSearching -> {
-        isSearching = false
-        searchQuery = ""
       }
     }
   }
@@ -540,94 +469,68 @@ fun FileSystemBrowserScreen(path: String? = null) {
     onExpandedChange = { isFabExpanded.value = it },
   )
 
+  val topAppBarState = rememberTopAppBarState()
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topAppBarState)
+
   // Main content
   Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
+      modifier = Modifier.nestedScroll(rememberHeaderNestedScroll(scrollBehavior)),
+      // Nested/pushed screens must set the screen tone themselves; it does not
+      // propagate from MainScreen across a NavDisplay boundary, and a nested
+      // Scaffold overrides it. surfaceContainer is what shows through the
+      // content surface's gaps and around its 24.dp corners.
+      containerColor = if (MaterialTheme.colorScheme.background == androidx.compose.ui.graphics.Color.Black) {
+        androidx.compose.ui.graphics.Color.Black
+      } else {
+        MaterialTheme.colorScheme.surfaceContainer
+      },
       topBar = {
-        if (isSearching) {
-          // Search mode - show search bar instead of top bar
-          SearchBar(
-            inputField = {
-              SearchBarDefaults.InputField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onSearch = { },
-                expanded = false,
-                onExpandedChange = { },
-                placeholder = {
-                  val placeholderText = if (isAtRoot) {
-                    stringResource(R.string.search_in_all_storage_volumes)
-                  } else {
-                    stringResource(
-                      R.string.search_in_folder_placeholder,
-                      breadcrumbs.lastOrNull()?.name ?: stringResource(R.string.search_default_folder_name)
-                    )
-                  }
-                  Text(
-                    text = placeholderText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.search_empty_title),
-                  )
-                },
-                trailingIcon = {
-                  IconButton(
-                    onClick = {
-                      isSearching = false
-                      searchQuery = ""
-                    },
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.Close,
-                      contentDescription = stringResource(R.string.generic_cancel),
-                    )
-                  }
-                },
-                modifier = Modifier.focusRequester(focusRequester),
+        BrowserTopBar(
+          title = if (isAtRoot) {
+            stringResource(xyz.mpv.rex.R.string.app_name)
+          } else {
+            breadcrumbs.lastOrNull()?.name ?: stringResource(xyz.mpv.rex.R.string.tree_view)
+          },
+          scrollBehavior = scrollBehavior,
+          isInSelectionMode = isInSelectionMode,
+          selectedCount = selectedCount,
+          totalCount = totalCount,
+          isHomeScreen = isAtRoot,
+          normalPlayClick = if (isAtRoot && hidePlayFabShowInHeader) {
+            {
+              coroutineScope.launch {
+                val recentlyPlayedVideos = xyz.mpv.rex.utils.history.RecentlyPlayedOps.getRecentlyPlayed(limit = 1)
+                val lastPlayed = recentlyPlayedVideos.firstOrNull()
+                if (lastPlayed != null) {
+                  MediaUtils.playFile(lastPlayed.filePath, context, "recently_played_button")
+                } else {
+                  Toast.makeText(context, context.getString(R.string.no_recently_played_videos), Toast.LENGTH_SHORT).show()
+                }
+              }
+            }
+          } else null,
+          onBackClick = if (isAtRoot) {
+            null
+          } else {
+            { backstack.navigateBack() }
+          },
+          onCancelSelection = {
+            folderSelectionManager.clear()
+            videoSelectionManager.clear()
+          },
+          onSortClick = { sortDialogOpen.value = true },
+          onSearchClick = {
+            backstack.add(
+              xyz.mpv.rex.ui.browser.search.SearchScreen(
+                initialPath = if (isAtRoot) null else currentPath,
+                initialFolderName = breadcrumbs.lastOrNull()?.name,
               )
-            },
-            expanded = false,
-            onExpandedChange = { },
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-          ) {
-            // Empty content for SearchBar
-          }
-        } else {
-          BrowserTopBar(
-            title = if (isAtRoot) {
-              stringResource(xyz.mpv.rex.R.string.app_name)
-            } else {
-              breadcrumbs.lastOrNull()?.name ?: stringResource(xyz.mpv.rex.R.string.tree_view)
-            },
-            isInSelectionMode = isInSelectionMode,
-            selectedCount = selectedCount,
-            totalCount = totalCount,
-            isHomeScreen = isAtRoot,
-            onBackClick = if (isAtRoot) {
-              null
-            } else {
-              { backstack.removeLastOrNull() }
-            },
-            onCancelSelection = {
-              folderSelectionManager.clear()
-              videoSelectionManager.clear()
-            },
-            onSortClick = { sortDialogOpen.value = true },
-            onSearchClick = {
-              isSearching = !isSearching
-            },
-            onSettingsClick = {
-              backstack.add(xyz.mpv.rex.ui.preferences.PreferencesScreen)
-            },
+            )
+          },
+          onSettingsClick = {
+            backstack.add(xyz.mpv.rex.ui.preferences.PreferencesScreen)
+          },
             onRenameClick = if (videoSelectionManager.isSingleSelection && !isMixedSelection) {
               null
             } else {
@@ -656,8 +559,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   multiSelectionUnit = "folder"
                   multiSelectionInfo = Triple(
                     selected.size,
-                    selected.sumOf { it.totalSize },
-                    selected.sumOf { it.totalDuration },
+                    selected.sumOf { it.activeSize(showAudioFiles) },
+                    selected.sumOf { it.activeDuration(showAudioFiles) },
                   )
                 }
               }
@@ -668,8 +571,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   multiSelectionUnit = "item"
                   multiSelectionInfo = Triple(
                     selectedVideos.size + selectedFolders.size,
-                    selectedVideos.sumOf { it.size } + selectedFolders.sumOf { it.totalSize },
-                    selectedVideos.sumOf { it.duration } + selectedFolders.sumOf { it.totalDuration },
+                    selectedVideos.sumOf { it.size } + selectedFolders.sumOf { it.activeSize(showAudioFiles) },
+                    selectedVideos.sumOf { it.duration } + selectedFolders.sumOf { it.activeDuration(showAudioFiles) },
                   )
                 }
               }
@@ -780,6 +683,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   }
                 },
               ))
+              add(SelectionOverflowAction(
+                icon = Icons.Filled.Share,
+                label = stringResource(R.string.web_share_title),
+                onClick = { showWebShareSheet = true },
+              ))
               if (folderSelectionManager.isInSelectionMode && !videoSelectionManager.isInSelectionMode) {
                 add(SelectionOverflowAction(
                   icon = Icons.Filled.Block,
@@ -787,8 +695,33 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   onClick = {
                     viewModel.blacklistFolders(folderSelectionManager.getSelectedItems())
                     folderSelectionManager.clear()
+                    Toast.makeText(
+                      context,
+                      context.getString(R.string.pref_folders_blacklisted),
+                      Toast.LENGTH_SHORT,
+                    ).show()
                   },
                 ))
+              }
+              run {
+                val folderPaths = folderSelectionManager.getSelectedItems()
+                  .map { it.path }.filter { it.isNotBlank() }
+                val mediaPaths = videoSelectionManager.getSelectedItems()
+                  .map { it.path }.filter { it.isNotBlank() }
+                val allPaths = (folderPaths + mediaPaths).distinct()
+                if (allPaths.isNotEmpty()) {
+                  val pinnedSet = pinnedPaths.toSet()
+                  val allPinned = allPaths.all { it in pinnedSet }
+                  add(SelectionOverflowAction(
+                    icon = Icons.Filled.PushPin,
+                    label = stringResource(if (allPinned) R.string.unpin_from_top else R.string.pin_to_top),
+                    onClick = {
+                      viewModel.setPinned(folderPaths, mediaPaths, pinned = !allPinned)
+                      folderSelectionManager.clear()
+                      videoSelectionManager.clear()
+                    },
+                  ))
+                }
               }
               val selectedVideos = videoSelectionManager.getSelectedItems()
               val selectedFolders = folderSelectionManager.getSelectedItems()
@@ -819,12 +752,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
             },
             normalOverflowActions = emptyList(),
           )
-        }
-      },
+        },
       floatingActionButton = {
-        if (isAtRoot) {
+        if (isAtRoot && !hidePlayFabShowInHeader && !isMiniPlayerActive) {
           FloatingActionButtonMenu(
-            modifier = Modifier.padding(bottom = navigationBarHeight + 8.dp),
+            modifier = Modifier.padding(bottom = (navigationBarHeight - 4.dp).coerceAtLeast(0.dp)),
             expanded = isFabExpanded.value,
             button = {
               TooltipBox(
@@ -929,93 +861,66 @@ fun FileSystemBrowserScreen(path: String? = null) {
         }
       },
     ) { padding ->
-      Box(modifier = Modifier.padding(padding)) {
+      Box(modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
         when (permissionState.status) {
           PermissionStatus.Granted -> {
-            if (isSearching) {
-              // Show search results
-              FileSystemSearchContent(
-                listState = listState, // Use the main listState for FAB tracking
-                searchQuery = searchQuery,
-                searchResults = searchResults,
-                isLoading = isSearchLoading,
-                videoFilesWithPlayback = videoFilesWithPlayback,
-                newVideoIds = newVideoIds,
-                watchedVideoIds = watchedVideoIds,
-                uiSettings = uiSettings,
-                showSubtitleIndicator = showSubtitleIndicator,
-                isAtRoot = isAtRoot,
-                navigationBarHeight = navigationBarHeight,
-                isFabVisible = isFabVisible, // Pass FAB visibility state
-                recentlyPlayedFilePath = recentlyPlayedFilePath,
-                recentlyPlayedPaths = recentlyPlayedPaths,
-                recentlyPlayedFilePaths = recentlyPlayedFilePaths,
-                onVideoClick = { video ->
-                  MediaUtils.playFile(video, context, "search")
-                },
-                onFolderClick = { folder ->
+            FileSystemBrowserContent(
+              listState = listState,
+              items = items,
+              videoFilesWithPlayback = videoFilesWithPlayback,
+              newVideoIds = newVideoIds,
+              watchedVideoIds = watchedVideoIds,
+              isLoading = isLoading,
+              hasLoaded = hasLoaded,
+              uiSettings = uiSettings,
+              isRefreshing = isRefreshing,
+              error = error,
+              isAtRoot = isAtRoot,
+              breadcrumbs = breadcrumbs,
+              playlistMode = playlistMode,
+              itemsWereDeletedOrMoved = itemsWereDeletedOrMoved,
+              showSubtitleIndicator = showSubtitleIndicator,
+              recentlyPlayedFilePath = recentlyPlayedFilePath,
+              recentlyPlayedFilePaths = recentlyPlayedFilePaths,
+              recentlyPlayedPaths = recentlyPlayedPaths,
+              autoScrollToLastPlayed = autoScrollToLastPlayed,
+              navigationBarHeight = navigationBarHeight,
+              headerScrollState = topAppBarState,
+              onRefresh = { viewModel.refresh() },
+              onFolderClick = { folder ->
+                if (isInSelectionMode) {
+                  folderSelectionManager.toggle(folder)
+                } else {
                   backstack.add(FileSystemDirectoryScreen(folder.path))
-                  isSearching = false
-                  searchQuery = ""
-                },
-                modifier = Modifier,
-              )
-            } else {
-              FileSystemBrowserContent(
-                listState = listState,
-                items = items,
-                videoFilesWithPlayback = videoFilesWithPlayback,
-                newVideoIds = newVideoIds,
-                watchedVideoIds = watchedVideoIds,
-                isLoading = isLoading && items.isEmpty(),
-                uiSettings = uiSettings,
-                isRefreshing = isRefreshing,
-                error = error,
-                isAtRoot = isAtRoot,
-                breadcrumbs = breadcrumbs,
-                playlistMode = playlistMode,
-                itemsWereDeletedOrMoved = itemsWereDeletedOrMoved,
-                showSubtitleIndicator = showSubtitleIndicator,
-                recentlyPlayedFilePath = recentlyPlayedFilePath,
-                recentlyPlayedFilePaths = recentlyPlayedFilePaths,
-                recentlyPlayedPaths = recentlyPlayedPaths,
-                autoScrollToLastPlayed = autoScrollToLastPlayed,
-                navigationBarHeight = navigationBarHeight,
-                onRefresh = { viewModel.refresh() },
-                onFolderClick = { folder ->
-                  if (isInSelectionMode) {
-                    folderSelectionManager.toggle(folder)
-                  } else {
-                    backstack.add(FileSystemDirectoryScreen(folder.path))
-                  }
-                },
-                onFolderLongClick = { folder ->
-                  folderSelectionManager.handleLongClick(folder)
-                },
-                onVideoClick = { video ->
-                  if (isInSelectionMode) {
-                    videoSelectionManager.toggle(video)
-                  } else {
-                    // Use MediaUtils.playFile which correctly passes all extras (width, height, rotation, savedOrientation)
-                    // and allows PlayerActivity to auto-generate the playlist if playlistMode is enabled.
-                    MediaUtils.playFile(video, context, "tree_mode")
-                  }
-                },
-                onVideoLongClick = { video ->
-                  videoSelectionManager.handleLongClick(video)
-                },
-                onBreadcrumbClick = { component ->
-                  // Navigate to the breadcrumb by popping until we reach it
-                  // or pushing if it's a new path
-                  backstack.add(FileSystemDirectoryScreen(component.fullPath))
-                },
-                folderSelectionManager = folderSelectionManager,
-                videoSelectionManager = videoSelectionManager,
-                modifier = Modifier,
-                isInSelectionMode = isInSelectionMode,
-                scrollTriggerKey = "${sortType.name}:${sortOrder.name}",
-              )
-            }
+                }
+              },
+              onFolderLongClick = { folder ->
+                folderSelectionManager.handleLongClick(folder)
+              },
+              onVideoClick = { video ->
+                if (isInSelectionMode) {
+                  videoSelectionManager.toggle(video)
+                } else {
+                  // Use MediaUtils.playFile which correctly passes all extras (width, height, rotation, savedOrientation)
+                  // and allows PlayerActivity to auto-generate the playlist if playlistMode is enabled.
+                  MediaUtils.playFile(video, context, "tree_mode")
+                }
+              },
+              onVideoLongClick = { video ->
+                videoSelectionManager.handleLongClick(video)
+              },
+              onBreadcrumbClick = { component ->
+                // Navigate to the breadcrumb by popping until we reach it
+                // or pushing if it's a new path
+                backstack.add(FileSystemDirectoryScreen(component.fullPath))
+              },
+              folderSelectionManager = folderSelectionManager,
+              videoSelectionManager = videoSelectionManager,
+              modifier = Modifier,
+              isInSelectionMode = isInSelectionMode,
+              scrollTriggerKey = "${sortType.name}:${sortOrder.name}",
+              pinnedPaths = pinnedPaths,
+            )
           }
 
           is PermissionStatus.Denied -> {
@@ -1032,14 +937,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
     // Play Store gating is intentionally bypassed here.
     AnimatedVisibility(
       visible = showFloatingBottomBar,
-      enter = slideInVertically(
-        animationSpec = tween(durationMillis = animationDuration),
-        initialOffsetY = { fullHeight -> fullHeight }
-      ),
-      exit = slideOutVertically(
-        animationSpec = tween(durationMillis = animationDuration),
-        targetOffsetY = { fullHeight -> fullHeight }
-      ),
+      enter = RexMotion.dockEnter(LocalContext.current),
+          exit = RexMotion.dockExit(LocalContext.current),
       modifier = Modifier.align(Alignment.BottomCenter)
     ) {
       BrowserBottomBar(
@@ -1083,6 +982,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 fileName = video.displayName,
                 duration = video.duration,
                 state = state,
+                fileSize = video.size,
               )
             }
             // Folders selected — apply to all videos inside recursively
@@ -1093,6 +993,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   fileName = video.displayName,
                   duration = video.duration,
                   state = state,
+                  fileSize = video.size,
                 )
               }
             }
@@ -1279,6 +1180,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
     multiSelectionInfo?.let { (count, bytes, duration) ->
       xyz.mpv.rex.ui.browser.sheets.MultiSelectionInfoSheet(count = count, totalBytes = bytes, totalDurationMs = duration, onDismiss = { multiSelectionInfo = null }, unit = multiSelectionUnit)
     }
+
+    if (showWebShareSheet) {
+      xyz.mpv.rex.feature.webshare.WebShareSheet(
+        videos = videoSelectionManager.getSelectedItems(),
+        onDismiss = { showWebShareSheet = false }
+      )
+    }
   }
 }
 
@@ -1313,12 +1221,12 @@ suspend fun searchRecursively(
           }
         }
         is FileSystemItem.Folder -> {
-          if ((isAudioFilesVisible || item.videoCount > 0) && item.name.contains(query, ignoreCase = true)) {
+          if (item.activeCount(isAudioFilesVisible) > 0 && item.name.contains(query, ignoreCase = true)) {
             Log.d("FileSystemBrowserScreen", "Found matching folder: ${item.name}")
             results.add(item)
           }
           // Recursively search in subdirectories if they have content we care about
-          if (isAudioFilesVisible || item.videoCount > 0) {
+          if (item.activeCount(isAudioFilesVisible) > 0) {
             try {
               val subResults = searchRecursively(context, item.path, query)
               results.addAll(subResults)
@@ -1364,7 +1272,7 @@ private suspend fun collectVideosRecursively(
 
     // Recursively scan subfolders that have relevant content
     items.filterIsInstance<FileSystemItem.Folder>().forEach { folder ->
-      if (isAudioFilesVisible || folder.videoCount > 0) {
+      if (folder.activeCount(isAudioFilesVisible) > 0) {
         val subVideos = collectVideosRecursively(context, folder.path)
         videos.addAll(subVideos)
       }
@@ -1402,6 +1310,7 @@ private fun FileSystemBrowserContent(
   newVideoIds: Set<Long>,
   watchedVideoIds: Set<Long>,
   isLoading: Boolean,
+  hasLoaded: Boolean = !isLoading || items.isNotEmpty(),
   uiSettings: UiSettings,
   isRefreshing: androidx.compose.runtime.MutableState<Boolean>,
   error: String?,
@@ -1426,6 +1335,8 @@ private fun FileSystemBrowserContent(
   modifier: Modifier = Modifier,
   isInSelectionMode: Boolean = false,
   scrollTriggerKey: Any? = null,
+  pinnedPaths: List<String> = emptyList(),
+  headerScrollState: TopAppBarState? = null,
 ) {
   val thumbnailRepository = koinInject<xyz.mpv.rex.domain.thumbnail.ThumbnailRepository>()
   val browserPreferences = koinInject<BrowserPreferences>()
@@ -1462,7 +1373,13 @@ private fun FileSystemBrowserContent(
     }
   }
 
-  Column(modifier = modifier.fillMaxSize()) {
+  // The breadcrumb stays on the screen tone above the sheet; only the list
+  // itself is painted inside the content surface.
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .padding(bottom = navigationBarHeight),
+  ) {
     // Breadcrumb navigation (if not at root and enabled)
     if (showTreeViewPath && !isAtRoot && breadcrumbs.isNotEmpty()) {
       xyz.mpv.rex.ui.browser.filesystem.BreadcrumbNavigation(
@@ -1471,9 +1388,13 @@ private fun FileSystemBrowserContent(
       )
     }
 
-    UnifiedExplorerContent(
+    ContentSurfaceContainer(
+      navigationBarHeight = 0.dp,
+    ) {
+      UnifiedExplorerContent(
       items = items,
       isLoading = isLoading,
+      hasLoaded = hasLoaded,
       uiSettings = uiSettings,
       isSelected = { item ->
         when (item) {
@@ -1504,6 +1425,7 @@ private fun FileSystemBrowserContent(
       emptyMessage = stringResource(R.string.empty_folder_message),
       isRefreshing = isRefreshing,
       onRefresh = onRefresh,
+      headerScrollState = headerScrollState,
       isInSelectionMode = isInSelectionMode,
       recentlyPlayedFilePath = recentlyPlayedFilePath,
       recentlyPlayedFilePaths = recentlyPlayedFilePaths,
@@ -1515,211 +1437,9 @@ private fun FileSystemBrowserContent(
       videoPlaybackProgress = videoFilesWithPlayback,
       scrollTriggerKey = scrollTriggerKey,
       showSections = true,
+      pinnedPaths = pinnedPaths,
+      useContentSurface = true,
     )
-  }
-}
-
-@Composable
-private fun FileSystemSearchContent(
-  listState: LazyListState,
-  searchQuery: String,
-  searchResults: List<FileSystemItem>,
-  isLoading: Boolean,
-  videoFilesWithPlayback: Map<Long, Float>,
-  newVideoIds: Set<Long>,
-  watchedVideoIds: Set<Long>,
-  uiSettings: UiSettings,
-  showSubtitleIndicator: Boolean,
-  isAtRoot: Boolean,
-  navigationBarHeight: Dp,
-  isFabVisible: androidx.compose.runtime.MutableState<Boolean>, // Add FAB visibility state
-  recentlyPlayedFilePath: String?,
-  recentlyPlayedPaths: Set<String> = emptySet(),
-  recentlyPlayedFilePaths: Set<String> = emptySet(),
-  onVideoClick: (xyz.mpv.rex.domain.media.model.Video) -> Unit,
-  onFolderClick: (FileSystemItem.Folder) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val gesturePreferences = koinInject<GesturePreferences>()
-  val browserPreferences = koinInject<BrowserPreferences>()
-  val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
-
-  // Track scroll for FAB visibility in search mode with proper scroll direction detection
-  val previousIndex = remember { mutableIntStateOf(0) }
-  val previousOffset = remember { mutableIntStateOf(0) }
-  
-  LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-    val currentIndex = listState.firstVisibleItemIndex
-    val currentOffset = listState.firstVisibleItemScrollOffset
-    
-    // Show FAB when at the top
-    if (currentIndex == 0 && currentOffset == 0) {
-      isFabVisible.value = true
-    } else {
-      // Calculate if scrolling down or up
-      val isScrollingDown = if (currentIndex != previousIndex.value) {
-        currentIndex > previousIndex.value
-      } else {
-        currentOffset > previousOffset.value
-      }
-      
-      // Hide when scrolling down, show when scrolling up
-      isFabVisible.value = !isScrollingDown
-    }
-    
-    previousIndex.value = currentIndex
-    previousOffset.value = currentOffset
-  }
-
-  Box(modifier = modifier.fillMaxSize()) {
-    when {
-      isLoading -> {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 80.dp), // Account for bottom navigation bar
-          contentAlignment = Alignment.Center,
-        ) {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(48.dp),
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text = if (isAtRoot) "Searching all storage volumes..." else "Searching...",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-
-      searchResults.isEmpty() -> {
-        Box(
-          modifier = Modifier.fillMaxSize(),
-          contentAlignment = Alignment.Center,
-        ) {
-          EmptyState(
-            icon = Icons.Filled.Search,
-            title = if (searchQuery.isBlank()) stringResource(R.string.search_empty_title) else stringResource(R.string.search_no_results_title),
-            message = if (searchQuery.isBlank()) stringResource(R.string.search_empty_message) else stringResource(R.string.search_no_results_message),
-          )
-        }
-      }
-
-      else -> {
-        val lastPlayedVideoPathsInFolder = remember(searchResults, recentlyPlayedPaths, recentlyPlayedFilePaths) {
-          val pathsInSearch = searchResults.filterIsInstance<FileSystemItem.VideoFile>().map { it.video.path }.toSet()
-          val overallLastPlayed = pathsInSearch.filter { it in recentlyPlayedFilePaths }.toSet()
-          if (overallLastPlayed.isNotEmpty()) {
-            overallLastPlayed
-          } else {
-            val fallbackPath = recentlyPlayedPaths.firstOrNull { it in pathsInSearch }
-            if (fallbackPath != null) setOf(fallbackPath) else emptySet()
-          }
-        }
-
-        Box(
-          modifier = Modifier.fillMaxSize()
-        ) {
-          // Content extends full height for transparency
-          LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-              start = 8.dp,
-              end = 8.dp,
-              top = 12.dp,
-              bottom = navigationBarHeight
-            ),
-          ) {
-            // Separate folders and videos for proper ordering and deduplicate
-            val folders = searchResults.filterIsInstance<FileSystemItem.Folder>().distinctBy { it.path }
-            val videos = searchResults.filterIsInstance<FileSystemItem.VideoFile>().distinctBy { it.video.id }
-            
-            // Folders first
-            items(
-              items = folders,
-              key = { "search_folder_${it.path}_${it.hashCode()}" },
-            ) { folder ->
-              val folderModel = xyz.mpv.rex.domain.media.model.VideoFolder(
-                bucketId = folder.path,
-                name = folder.name,
-                path = folder.path,
-                videoCount = folder.videoCount,
-                audioCount = folder.audioCount,
-                totalSize = folder.totalSize,
-                totalDuration = folder.totalDuration,
-                lastModified = folder.lastModified / 1000,
-                newCount = folder.newCount,
-                unwatchedVideoCount = folder.unwatchedVideoCount,
-              )
-
-              FolderCard(
-                folder = folderModel,
-                uiSettings = uiSettings,
-                isSelected = false,
-                isRecentlyPlayed = recentlyPlayedFilePaths.any { path ->
-                  try {
-                    java.io.File(path).parent == folder.path
-                  } catch (_: Exception) {
-                    false
-                  }
-                },
-                isWatched = (folder.videoCount > 0 || folder.audioCount > 0) && folder.unwatchedVideoCount == 0,
-                newVideoCount = folder.newCount,
-                onClick = { onFolderClick(folder) },
-                onLongClick = { },
-                onThumbClick = { onFolderClick(folder) },
-                isGridMode = false,
-              )
-            }
-            
-            // Videos second
-            items(
-              items = videos,
-              key = { "search_video_${it.video.id}_${it.video.path}_${it.hashCode()}" },
-            ) { videoFile ->
-              VideoCard(
-                video = videoFile.video,
-                uiSettings = uiSettings,
-                progressPercentage = videoFilesWithPlayback[videoFile.video.id],
-                isOldAndUnplayed = newVideoIds.contains(videoFile.video.id),
-                isWatched = watchedVideoIds.contains(videoFile.video.id),
-                isRecentlyPlayed = videoFile.video.path in lastPlayedVideoPathsInFolder,
-                isSelected = false,
-                isNeverPlayed = videoFilesWithPlayback[videoFile.video.id] == null,
-                onClick = { onVideoClick(videoFile.video) },
-                onLongClick = { },
-                onThumbClick = { onVideoClick(videoFile.video) },
-                isGridMode = false,
-                showSubtitleIndicator = showSubtitleIndicator,
-                useFolderNameStyle = false,
-              )
-            }
-          }
-          
-          // Scrollbar with bottom padding to avoid overlap with navigation
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(bottom = navigationBarHeight)
-          ) {
-            LazyColumnScrollbar(
-              state = listState,
-              settings = ScrollbarSettings(
-                thumbUnselectedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                thumbSelectedColor = MaterialTheme.colorScheme.primary,
-              ),
-            ) {
-              // Empty content - scrollbar only
-            }
-          }
-        }
-      }
     }
   }
 }

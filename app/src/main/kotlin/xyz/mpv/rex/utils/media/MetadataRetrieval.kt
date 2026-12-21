@@ -72,7 +72,7 @@ object MetadataRetrieval {
 
         // If video already has metadata (including FPS and subtitle info), return as-is
         if (video.width > 0 && video.height > 0 && video.duration > 0 && video.fps > 0f && video.subtitleCodec.isNotEmpty()) {
-            return@withContext video
+            return@withContext video.copy(subtitleIndicatorReady = true)
         }
 
         // Extract metadata
@@ -92,7 +92,8 @@ object MetadataRetrieval {
                     fps = metadata.fps,
                     resolution = MediaFormatter.formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
                     hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                    subtitleCodec = metadata.subtitleCodec
+                    subtitleCodec = metadata.subtitleCodec,
+                    subtitleIndicatorReady = true,
                 )
             } else {
                 video
@@ -112,7 +113,12 @@ object MetadataRetrieval {
         browserPreferences: BrowserPreferences,
         metadataCache: VideoMetadataCacheRepository
     ): List<Video> = withContext(Dispatchers.IO) {
-        if (!isVideoMetadataNeeded(browserPreferences) || videos.isEmpty()) {
+        if (videos.isEmpty()) {
+            return@withContext videos
+        }
+        val isMetadataNeeded = isVideoMetadataNeeded(browserPreferences)
+        val hasMissingDurations = videos.any { it.duration <= 0L }
+        if (!isMetadataNeeded && !hasMissingDurations) {
             return@withContext videos
         }
 
@@ -137,12 +143,31 @@ object MetadataRetrieval {
                         cached.fps
                     ),
                     hasEmbeddedSubtitles = cached.hasEmbeddedSubtitles,
-                    subtitleCodec = cached.subtitleCodec
+                    subtitleCodec = cached.subtitleCodec,
+                    subtitleIndicatorReady = true,
+                    artist = if (cached.artist.isNotEmpty()) cached.artist else video.artist,
+                    album = if (cached.album.isNotEmpty()) cached.album else video.album,
                 )
             } else {
                 video
             }
         }
+    }
+
+    /**
+     * True when [video] still lacks metadata that the current preferences would display.
+     *
+     * This is the single definition of "needs enrichment": the caller deciding whether to run
+     * [enrichVideosIfNeeded] and [enrichVideosIfNeeded] itself both use it, so the decision to
+     * enrich and the set actually enriched can never disagree.
+     */
+    fun needsMetadata(
+        video: xyz.mpv.rex.domain.media.model.Video,
+        browserPreferences: BrowserPreferences,
+    ): Boolean {
+        if (video.duration <= 0L) return true
+        if (!isVideoMetadataNeeded(browserPreferences)) return false
+        return video.width == 0 || video.height == 0 || video.fps == 0f || video.subtitleCodec.isEmpty()
     }
 
     /**
@@ -155,17 +180,12 @@ object MetadataRetrieval {
         browserPreferences: BrowserPreferences,
         metadataCache: VideoMetadataCacheRepository
     ): List<Video> = withContext(Dispatchers.IO) {
-        // If metadata chips are disabled, return videos as-is
-        if (!isVideoMetadataNeeded(browserPreferences)) {
-            return@withContext videos
-        }
-
-        // Filter videos that need metadata extraction
-        // MediaStore provides width, height, duration but NOT FPS or subtitle info
-        // So we need to extract metadata if FPS or subtitle info is missing
+        val isMetadataNeeded = isVideoMetadataNeeded(browserPreferences)
+        
+        // Filter videos that need metadata extraction:
+        // Always extract if duration is 0, or if chips are enabled and missing width/height/fps/subtitles
         val videosNeedingMetadata = videos.filter { video ->
-            video.width == 0 || video.height == 0 || video.duration == 0L || 
-            video.fps == 0f || video.subtitleCodec.isEmpty()
+            needsMetadata(video, browserPreferences)
         }
 
         if (videosNeedingMetadata.isEmpty()) {
@@ -192,17 +212,22 @@ object MetadataRetrieval {
             val metadata = metadataMap[video.path]
             if (metadata != null) {
                 video.copy(
-                    duration = metadata.durationMs,
-                    durationFormatted = MediaFormatter.formatDuration(metadata.durationMs),
-                    width = metadata.width,
-                    height = metadata.height,
+                    duration = if (metadata.durationMs > 0) metadata.durationMs else video.duration,
+                    durationFormatted = if (metadata.durationMs > 0) MediaFormatter.formatDuration(metadata.durationMs) else video.durationFormatted,
+                    width = if (metadata.width > 0) metadata.width else video.width,
+                    height = if (metadata.height > 0) metadata.height else video.height,
                     fps = metadata.fps,
                     resolution = MediaFormatter.formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
                     hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                    subtitleCodec = metadata.subtitleCodec
+                    subtitleCodec = metadata.subtitleCodec,
+                    subtitleIndicatorReady = true,
+                    artist = if (metadata.artist.isNotEmpty()) metadata.artist else video.artist,
+                    album = if (metadata.album.isNotEmpty()) metadata.album else video.album,
                 )
             } else {
-                video
+                // The metadata attempt is complete. Keep the independently discovered external
+                // indicator available even if MediaInfo could not produce embedded metadata.
+                video.copy(subtitleIndicatorReady = true)
             }
         }
     }
@@ -228,7 +253,7 @@ object MetadataRetrieval {
             // If video already has metadata (including FPS and subtitle info), emit as-is
             if (video.width > 0 && video.height > 0 && video.duration > 0 && 
                 video.fps > 0f && video.subtitleCodec.isNotEmpty()) {
-                emit(video)
+                emit(video.copy(subtitleIndicatorReady = true))
                 continue
             }
 
@@ -236,7 +261,7 @@ object MetadataRetrieval {
             try {
                 val file = File(video.path)
                 if (!file.exists()) {
-                    emit(video)
+                    emit(video.copy(subtitleIndicatorReady = true))
                     continue
                 }
 
@@ -251,15 +276,16 @@ object MetadataRetrieval {
                             fps = metadata.fps,
                             resolution = MediaFormatter.formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
                             hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                            subtitleCodec = metadata.subtitleCodec
+                            subtitleCodec = metadata.subtitleCodec,
+                            subtitleIndicatorReady = true,
                         )
                     )
                 } else {
-                    emit(video)
+                    emit(video.copy(subtitleIndicatorReady = true))
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error enriching video metadata: ${video.displayName}", e)
-                emit(video)
+                emit(video.copy(subtitleIndicatorReady = true))
             }
         }
     }
@@ -279,8 +305,8 @@ object MetadataRetrieval {
             return@withContext folder
         }
 
-        // If folder already has duration, return as-is
-        if (folder.totalDuration > 0) {
+        // If folder has no videos or already has video duration, return as-is
+        if (folder.videoCount == 0 || folder.videoDuration > 0L) {
             return@withContext folder
         }
 
@@ -307,9 +333,12 @@ object MetadataRetrieval {
             val metadataMap = metadataCache.getOrExtractMetadataBatch(fileTriples)
 
             // Calculate total duration
-            val totalDuration = metadataMap.values.sumOf { it.durationMs }
+            val videoDuration = metadataMap.values.sumOf { it.durationMs }
 
-            folder.copy(totalDuration = totalDuration)
+            folder.copy(
+                videoDuration = videoDuration,
+                totalDuration = videoDuration + folder.audioDuration,
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Error enriching folder metadata: ${folder.name}", e)
             folder
@@ -333,7 +362,7 @@ object MetadataRetrieval {
         }
 
         // Filter folders that need metadata extraction
-        val foldersNeedingMetadata = folders.filter { it.totalDuration == 0L }
+        val foldersNeedingMetadata = folders.filter { it.videoCount > 0 && it.videoDuration == 0L }
 
         if (foldersNeedingMetadata.isEmpty()) {
             return@withContext folders

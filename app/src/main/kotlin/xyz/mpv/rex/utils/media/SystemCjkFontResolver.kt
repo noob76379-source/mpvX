@@ -66,7 +66,6 @@ object SystemCjkFontResolver {
   )
 
   private val lock = Any()
-  private val fontsDirLock = Any()
 
   @Volatile
   private var cachedKey: String? = null

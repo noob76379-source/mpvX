@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_screen_background">#1D4ED8</color>
+    <color name="splash_screen_background">#111318</color>
+    <color name="splash_screen_icon_color">#FFFFFF</color>
+    <color name="splash_screen_footer_color">#7C8496</color>
 </resources>

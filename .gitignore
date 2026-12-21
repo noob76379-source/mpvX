@@ -13,3 +13,6 @@ MERGE_RULES.md
 KeyStore.jks
 install_debug.sh
 compile_release.sh
+remote.log
+mpvRex-libmpv/
+REX-Ytdlp/

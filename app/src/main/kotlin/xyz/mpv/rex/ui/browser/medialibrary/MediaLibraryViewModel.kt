@@ -10,7 +10,10 @@ import xyz.mpv.rex.repository.MediaFileRepository
 import xyz.mpv.rex.ui.browser.base.BaseBrowserViewModel
 import xyz.mpv.rex.ui.browser.videolist.VideoWithPlaybackInfo
 import xyz.mpv.rex.utils.media.MetadataRetrieval
+import xyz.mpv.rex.utils.media.PlaybackStateIndex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +32,6 @@ class MediaLibraryViewModel(
 ) : BaseBrowserViewModel<VideoWithPlaybackInfo>(application),
   KoinComponent {
   private val appearancePreferences: xyz.mpv.rex.preferences.AppearancePreferences by inject()
-  private val browserPreferences: xyz.mpv.rex.preferences.BrowserPreferences by inject()
   private val recentlyPlayedRepository: xyz.mpv.rex.domain.recentlyplayed.repository.RecentlyPlayedRepository by inject()
 
   private val _videos = MutableStateFlow<List<Video>>(emptyList())
@@ -56,6 +58,8 @@ class MediaLibraryViewModel(
           videoList = videoList.filterNot { it.isAudio }
         }
 
+        videoList = videoList.distinctBy { it.path.ifBlank { it.uri.toString() } }
+
         if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences) && videoList.isNotEmpty()) {
           videoList = MetadataRetrieval.applyCachedMetadata(
             videos = videoList,
@@ -77,15 +81,19 @@ class MediaLibraryViewModel(
               videos = videoList,
               browserPreferences = browserPreferences,
               metadataCache = metadataCache
-            )
+            ).distinctBy { it.path.ifBlank { it.uri.toString() } }
             _videos.value = enrichedList
             loadPlaybackInfo(enrichedList)
           }
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(tag, "Error loading media library videos", e)
       } finally {
-        _isLoading.value = false
+        if (coroutineContext.isActive) {
+          _isLoading.value = false
+        }
       }
     }
   }
@@ -94,8 +102,18 @@ class MediaLibraryViewModel(
     loadData()
   }
 
+  override suspend fun deleteVideos(videos: List<Video>): Pair<Int, Int> {
+    val deletedPaths = videos.map { it.path.ifBlank { it.uri.toString() } }.toSet()
+    _videos.value = _videos.value.filterNot { (it.path.ifBlank { it.uri.toString() }) in deletedPaths }
+    _videosWithPlaybackInfo.value = _videosWithPlaybackInfo.value.filterNot {
+      (it.video.path.ifBlank { it.video.uri.toString() }) in deletedPaths
+    }
+    return super.deleteVideos(videos)
+  }
+
   private suspend fun loadPlaybackInfo(videos: List<Video>) {
     val playbackStates = playbackStateRepository.getAllPlaybackStates()
+    val playbackIndex = PlaybackStateIndex.of(playbackStates)
     val currentTime = System.currentTimeMillis()
     val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
     val thresholdMillis = thresholdDays * 24 * 60 * 60 * 1000L
@@ -103,7 +121,7 @@ class MediaLibraryViewModel(
 
     val videosWithInfo =
       videos.map { video ->
-        val playbackState = playbackStates.find { it.mediaTitle == video.path || it.mediaTitle == video.displayName }
+        val playbackState = playbackIndex.forVideo(video)
 
         // Map saved orientation to video
         val videoWithOrientation = if (playbackState?.savedOrientation != null) {
@@ -113,26 +131,18 @@ class MediaLibraryViewModel(
         }
 
         // Calculate watch progress (0.0 to 1.0)
-        val progress = if (playbackState != null && video.duration > 0 && playbackState.timeRemaining != -1) {
-          val durationSeconds = video.duration / 1000
+        val durationSeconds = if (video.duration > 0) video.duration / 1000 else 0L
+        val progressValue = if (playbackState != null && durationSeconds > 0 && playbackState.timeRemaining != -1) {
           val watched = durationSeconds - playbackState.timeRemaining.toLong()
-          val progressValue = (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-          if (progressValue in 0.01f..0.99f) progressValue else null
+          (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
         } else {
           null
         }
 
-        // Correct logic for "NEW" label
-        val videoAge = currentTime - (video.dateModified * 1000)
-        val isOldAndUnplayed = (playbackState == null && videoAge <= thresholdMillis) || (playbackState != null && playbackState.timeRemaining == -1)
-
         val isWatched = if (playbackState != null) {
           if (playbackState.hasBeenWatched) {
             true
-          } else if (video.duration > 0 && playbackState.timeRemaining != -1) {
-            val durationSeconds = video.duration / 1000
-            val watched = durationSeconds - playbackState.timeRemaining.toLong()
-            val progressValue = (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+          } else if (progressValue != null) {
             progressValue >= (watchedThreshold / 100f)
           } else {
             false
@@ -140,6 +150,16 @@ class MediaLibraryViewModel(
         } else {
           false
         }
+
+        val progress = if (progressValue != null && progressValue >= 0.01f && !isWatched) {
+          progressValue
+        } else {
+          null
+        }
+
+        // Correct logic for "NEW" label
+        val videoAge = currentTime - (video.dateModified * 1000)
+        val isOldAndUnplayed = (playbackState == null && videoAge <= thresholdMillis) || (playbackState != null && playbackState.timeRemaining == -1)
 
         VideoWithPlaybackInfo(
           video = videoWithOrientation,

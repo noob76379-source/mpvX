@@ -20,9 +20,10 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import xyz.mpv.rex.utils.media.PlaybackStateKeys
 
 /**
- * Centralized manager for all history-related operations, including recently played
+ * Centralized manager for all history-related operations, including recently played 
  * tracking.
  */
 class HistoryManager(
@@ -30,7 +31,8 @@ class HistoryManager(
     private val recentlyPlayedRepository: RecentlyPlayedRepository,
     private val playbackStateRepository: PlaybackStateRepository,
     private val advancedPreferences: AdvancedPreferences,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val mediaPlayCountRepository: xyz.mpv.rex.database.repository.MediaPlayCountRepository? = org.koin.core.context.GlobalContext.getOrNull()?.getOrNull(),
 ) {
     companion object {
         private const val TAG = "HistoryManager"
@@ -45,39 +47,25 @@ class HistoryManager(
         launchSource: String,
         playlistId: Int? = null
     ) {
+        val isExternalOrShare = launchSource == "share" || launchSource == "open_file" || launchSource == "external"
+        if (isExternalOrShare && advancedPreferences.excludeExternalPlaybackFromHistory.get()) {
+            Log.d(TAG, "recordPlaybackStart: skipping history for external/share launchSource=$launchSource")
+            return
+        }
+
         scope.launch(Dispatchers.IO) {
             runCatching {
-                // The folder NEW badge is based on PlaybackStateEntity.mediaTitle matching the
-                // media index location. Mark the indexed item as opened immediately, independently
-                // of the Recently Played preference, so opening a video removes it from NEW.
                 val filePath = resolveFilePath(uri)
-                val existingState = playbackStateRepository.getVideoDataByTitle(filePath)
-                when {
-                    existingState == null -> playbackStateRepository.upsert(
-                        PlaybackStateEntity(
-                            mediaTitle = filePath,
-                            lastPosition = 0,
-                            playbackSpeed = 1.0,
-                            sid = -1,
-                            subDelay = 0,
-                            subSpeed = 1.0,
-                            aid = -1,
-                            audioDelay = 0,
-                            timeRemaining = 0,
-                            hasBeenWatched = false,
-                        )
-                    )
-                    existingState.timeRemaining == -1 -> playbackStateRepository.upsert(
-                        existingState.copy(timeRemaining = 0)
-                    )
-                }
-
-                if (!advancedPreferences.enableRecentlyPlayed.get()) return@runCatching
-
                 Log.d(TAG, "recordPlaybackStart: uri=$uri, resolvedPath=$filePath, source=$launchSource")
                 if (shouldSkipHistory(filePath)) {
                     Log.d(TAG, "recordPlaybackStart: skipping history for $filePath")
-                    return@runCatching
+                    return@launch
+                }
+
+                mediaPlayCountRepository?.incrementPlayCount(filePath)
+
+                if (!advancedPreferences.enableRecentlyPlayed.get()) {
+                    return@launch
                 }
 
                 val videoTitle = MPVLib.getPropertyString("media-title")?.takeIf { it != fileName }
@@ -85,9 +73,14 @@ class HistoryManager(
                 val fileSize = getMPVFileSize()
                 val (width, height) = getMPVResolution()
                 val (artist, album) = getMPVMetadata()
-
-                // Use extension first, then height
-                val isAudio = xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(File(filePath)) || (height <= 0)
+                
+                val file = File(filePath)
+                val isAudio = when {
+                    xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(file) -> true
+                    xyz.mpv.rex.utils.storage.FileTypeUtils.isVideoFile(file) -> false
+                    width > 0 && height > 0 -> false
+                    else -> false
+                }
 
                 addRecentlyPlayed(
                     filePath = filePath,
@@ -128,6 +121,8 @@ class HistoryManager(
         album: String = ""
     ) {
         if (!advancedPreferences.enableRecentlyPlayed.get()) return
+        val isExternalOrShare = launchSource == "share" || launchSource == "open_file" || launchSource == "external"
+        if (isExternalOrShare && advancedPreferences.excludeExternalPlaybackFromHistory.get()) return
         if (shouldSkipHistory(filePath)) return
 
         recentlyPlayedRepository.addRecentlyPlayed(
@@ -147,9 +142,9 @@ class HistoryManager(
                 val fileSize = getMPVFileSize()
                 val (width, height) = getMPVResolution()
 
-                // Update the most recent entry
+                // Update the most recent entry ONLY if it matches the current file
                 val lastPlayed = recentlyPlayedRepository.getRecentlyPlayed(1).firstOrNull()
-                if (lastPlayed != null) {
+                if (lastPlayed != null && (lastPlayed.fileName == fileName || lastPlayed.filePath.endsWith(fileName))) {
                     recentlyPlayedRepository.updateVideoMetadata(
                         lastPlayed.filePath,
                         mediaTitle,
@@ -175,12 +170,13 @@ class HistoryManager(
     }
 
     suspend fun getLastPlayed(): String? = withContext(Dispatchers.IO) {
+        val autoRemove = advancedPreferences.autoRemoveDeletedFromHistory.get()
         val recent = runCatching { recentlyPlayedRepository.getRecentlyPlayed(50) }.getOrDefault(emptyList())
         for (entity in recent) {
             val path = entity.filePath
             if (isNonFileUri(path) || fileExists(path)) {
                 return@withContext path
-            } else {
+            } else if (autoRemove) {
                 recentlyPlayedRepository.deleteByFilePath(path)
             }
         }
@@ -188,12 +184,13 @@ class HistoryManager(
     }
 
     suspend fun getLastPlayedEntity(): RecentlyPlayedEntity? = withContext(Dispatchers.IO) {
+        val autoRemove = advancedPreferences.autoRemoveDeletedFromHistory.get()
         val recent = runCatching { recentlyPlayedRepository.getRecentlyPlayed(50) }.getOrDefault(emptyList())
         for (entity in recent) {
             val path = entity.filePath
             if (isNonFileUri(path) || fileExists(path)) {
                 return@withContext entity
-            } else {
+            } else if (autoRemove) {
                 recentlyPlayedRepository.deleteByFilePath(path)
             }
         }
@@ -221,18 +218,32 @@ class HistoryManager(
     /**
      * Manually sets the watch state of a media item.
      *
-     * @param filePath  Stable file path (used for RecentlyPlayed lookups).
-     * @param fileName  Display name / mediaTitle key (used for PlaybackState lookups).
-     * @param duration  Video duration in milliseconds (needed for Finished state).
+     * @param filePath  Stable file path (used for RecentlyPlayed lookups and content-key size).
+     * @param fileName  Display name (legacy PlaybackState key / fallback for non-local media).
+     * @param duration  Video duration in milliseconds (needed for Finished state and content key).
+     * @param fileSize  Optional file size in bytes (avoids disk stat when already known).
      */
-    suspend fun markAs(filePath: String, fileName: String, duration: Long, state: MarkAsState) {
+    suspend fun markAs(
+        filePath: String,
+        fileName: String,
+        duration: Long,
+        state: MarkAsState,
+        fileSize: Long = 0L,
+    ) {
+        // Local files are keyed by size + duration so history survives renames and stays separate across folders.
+        val (stateKey, existing) = PlaybackStateKeys.resolve(
+            repository = playbackStateRepository,
+            filePath = filePath,
+            legacyName = fileName,
+            knownSizeBytes = fileSize,
+            knownDurationMs = duration,
+        )
         when (state) {
             MarkAsState.New -> {
                 // Remove progress, clear watched state, delete from history, and force the NEW badge by setting timeRemaining = -1.
-                val existing = playbackStateRepository.getVideoDataByTitle(fileName)
                 playbackStateRepository.upsert(
                     xyz.mpv.rex.database.entities.PlaybackStateEntity(
-                        mediaTitle = fileName,
+                        mediaTitle = stateKey,
                         lastPosition = 0,
                         playbackSpeed = existing?.playbackSpeed ?: 1.0,
                         videoZoom = existing?.videoZoom ?: 0f,
@@ -244,6 +255,8 @@ class HistoryManager(
                         audioDelay = existing?.audioDelay ?: 0,
                         timeRemaining = -1,
                         hasBeenWatched = false,
+                        videoAspect = null,
+                        customAspectRatio = -1.0,
                     )
                 )
                 recentlyPlayedRepository.deleteByFilePath(filePath)
@@ -251,10 +264,9 @@ class HistoryManager(
             MarkAsState.LastPlayed -> {
                 // Clear watched status and progress first when marking as last played
                 val durationSeconds = (duration / 1000).toInt().coerceAtLeast(0)
-                val existing = playbackStateRepository.getVideoDataByTitle(fileName)
                 playbackStateRepository.upsert(
                     xyz.mpv.rex.database.entities.PlaybackStateEntity(
-                        mediaTitle = fileName,
+                        mediaTitle = stateKey,
                         lastPosition = 0,
                         playbackSpeed = existing?.playbackSpeed ?: 1.0,
                         videoZoom = existing?.videoZoom ?: 0f,
@@ -264,8 +276,13 @@ class HistoryManager(
                         subSpeed = existing?.subSpeed ?: 1.0,
                         aid = existing?.aid ?: -1,
                         audioDelay = existing?.audioDelay ?: 0,
-                        timeRemaining = durationSeconds,
+                        timeRemaining = existing?.timeRemaining ?: durationSeconds,
+                        savedOrientation = existing?.savedOrientation,
+                        externalSubtitles = existing?.externalSubtitles ?: "",
+                        externalAudioTracks = existing?.externalAudioTracks ?: "",
                         hasBeenWatched = false,
+                        videoAspect = existing?.videoAspect,
+                        customAspectRatio = existing?.customAspectRatio ?: -1.0,
                     )
                 )
                 // Upsert a RecentlyPlayed entry with timestamp = now so the file surfaces
@@ -279,10 +296,9 @@ class HistoryManager(
             }
             MarkAsState.Finished -> {
                 val durationSeconds = (duration / 1000).toInt().coerceAtLeast(0)
-                val existing = playbackStateRepository.getVideoDataByTitle(fileName)
                 playbackStateRepository.upsert(
                     xyz.mpv.rex.database.entities.PlaybackStateEntity(
-                        mediaTitle = fileName,
+                        mediaTitle = stateKey,
                         lastPosition = durationSeconds,
                         playbackSpeed = existing?.playbackSpeed ?: 1.0,
                         videoZoom = existing?.videoZoom ?: 0f,
@@ -293,7 +309,12 @@ class HistoryManager(
                         aid = existing?.aid ?: -1,
                         audioDelay = existing?.audioDelay ?: 0,
                         timeRemaining = 0,
+                        savedOrientation = existing?.savedOrientation,
+                        externalSubtitles = existing?.externalSubtitles ?: "",
+                        externalAudioTracks = existing?.externalAudioTracks ?: "",
                         hasBeenWatched = true,
+                        videoAspect = existing?.videoAspect,
+                        customAspectRatio = existing?.customAspectRatio ?: -1.0,
                     )
                 )
                 // Also add/bump in recently played history
@@ -307,10 +328,9 @@ class HistoryManager(
             MarkAsState.None -> {
                 // Suppress "NEW" badge and reset progress by inserting an inactive state.
                 val durationSeconds = (duration / 1000).toInt().coerceAtLeast(0)
-                val existing = playbackStateRepository.getVideoDataByTitle(fileName)
                 playbackStateRepository.upsert(
                     xyz.mpv.rex.database.entities.PlaybackStateEntity(
-                        mediaTitle = fileName,
+                        mediaTitle = stateKey,
                         lastPosition = 0,
                         playbackSpeed = existing?.playbackSpeed ?: 1.0,
                         videoZoom = existing?.videoZoom ?: 0f,
@@ -321,7 +341,12 @@ class HistoryManager(
                         aid = existing?.aid ?: -1,
                         audioDelay = existing?.audioDelay ?: 0,
                         timeRemaining = durationSeconds,
+                        savedOrientation = existing?.savedOrientation,
+                        externalSubtitles = existing?.externalSubtitles ?: "",
+                        externalAudioTracks = existing?.externalAudioTracks ?: "",
                         hasBeenWatched = false,
+                        videoAspect = existing?.videoAspect,
+                        customAspectRatio = existing?.customAspectRatio ?: -1.0,
                     )
                 )
                 // Also clear from recently played history
@@ -372,31 +397,38 @@ class HistoryManager(
     // ==================== Private Helpers ====================
 
     private fun shouldSkipHistory(path: String): Boolean {
-        if (path.startsWith("smb://") || path.startsWith("ftp://") ||
+        if (path.startsWith("smb://") || path.startsWith("ftp://") || 
             path.startsWith("ftps://") || path.startsWith("webdav://")) return true
-
+            
         val uri = runCatching { Uri.parse(path) }.getOrNull() ?: return false
         if (uri.host?.lowercase() in listOf("127.0.0.1", "localhost", "0.0.0.0")) return true
         return false
     }
 
-    private fun fileExists(path: String): Boolean = runCatching {
+    fun fileExists(path: String): Boolean = runCatching {
         if (path.startsWith("/") || path.startsWith("file://")) {
             val filePath = if (path.startsWith("file://")) path.removePrefix("file://") else path
             File(filePath).exists()
         } else {
             val uri = Uri.parse(path)
             val scheme = uri.scheme
-            if (scheme == null || scheme.equals("file", ignoreCase = true)) File(path).exists()
-            else true
+            if (scheme == null || scheme.equals("file", ignoreCase = true)) {
+                File(path).exists()
+            } else if (scheme.equals("content", ignoreCase = true)) {
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { cursor ->
+                    cursor.moveToFirst()
+                } ?: false
+            } else {
+                true
+            }
         }
     }.getOrDefault(false)
 
-    private fun isNonFileUri(path: String): Boolean = runCatching {
+    fun isNonFileUri(path: String): Boolean = runCatching {
         if (path.startsWith("/") || path.startsWith("file://")) false
         else {
             val scheme = Uri.parse(path).scheme
-            scheme != null && !scheme.equals("file", ignoreCase = true)
+            scheme != null && !scheme.equals("file", ignoreCase = true) && !scheme.equals("content", ignoreCase = true)
         }
     }.getOrDefault(false)
 
@@ -412,7 +444,7 @@ class HistoryManager(
     }
 
     private fun getMPVMetadata(): Pair<String, String> {
-        val artist = MPVLib.getPropertyString("metadata/by-key/performer") ?:
+        val artist = MPVLib.getPropertyString("metadata/by-key/performer") ?: 
                      MPVLib.getPropertyString("metadata/by-key/artist") ?: ""
         val album = MPVLib.getPropertyString("metadata/by-key/album") ?: ""
         return Pair(artist, album)

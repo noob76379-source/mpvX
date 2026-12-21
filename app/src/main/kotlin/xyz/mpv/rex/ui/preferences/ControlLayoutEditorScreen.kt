@@ -46,24 +46,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import xyz.mpv.rex.R
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.LayoutNode
+import xyz.mpv.rex.preferences.LayoutRegion
 import xyz.mpv.rex.preferences.PlayerButton
+import xyz.mpv.rex.preferences.RegionLayout
 import xyz.mpv.rex.preferences.allPlayerButtons
 import xyz.mpv.rex.preferences.preference.Preference
 import xyz.mpv.rex.preferences.preference.deleteAndGet
 import xyz.mpv.rex.presentation.Screen
+import xyz.mpv.rex.presentation.components.CollapsibleHeaderScreen
 import xyz.mpv.rex.presentation.components.ConfirmDialog
 import xyz.mpv.rex.ui.preferences.components.PlayerButtonChip
 import xyz.mpv.rex.ui.utils.LocalBackStack
+import xyz.mpv.rex.ui.utils.navigateBack
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
+import xyz.mpv.rex.presentation.MotionStyle
 
 @Serializable
 data class ControlLayoutEditorScreen(
   val region: ControlRegion,
 ) : Screen {
+  /** Settings keep the app's original full horizontal push. */
+  override val motion: MotionStyle
+    get() = MotionStyle.Default
+
   @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
   @Composable
   override fun Content() {
@@ -130,21 +140,67 @@ data class ControlLayoutEditorScreen(
             .filter(String::isNotBlank)
             .filter { it !in onBothScreens }
             .mapNotNull { try { PlayerButton.valueOf(it) } catch (_: Exception) { null } }
+            .filter { it != PlayerButton.MORE_OPTIONS }
         } else {
           prefToEdit.get().split(',')
             .filter(String::isNotBlank)
             .mapNotNull { try { PlayerButton.valueOf(it) } catch (_: Exception) { null } }
+            .filter { region != ControlRegion.PORTRAIT_BOTTOM || it != PlayerButton.MORE_OPTIONS }
         }
+      )
+    }
+
+    // More-sheet removals are remembered separately so the sheet does not resurrect the button as
+    // an orphan. More-sheet only: hiding never affects player placement or editor availability.
+    var hiddenButtons by remember {
+      mutableStateOf(
+        if (region == ControlRegion.MORE_SHEET) {
+          preferences.moreSheetControlsHidden.get()
+            .split(',')
+            .filter(String::isNotBlank)
+            .mapNotNull { try { PlayerButton.valueOf(it) } catch (_: Exception) { null } }
+            .toSet()
+        } else {
+          emptySet()
+        },
       )
     }
 
     var showResetDialog by remember { mutableStateOf(false) }
     var isReset by remember { mutableStateOf(false) }
 
-    DisposableEffect(selectedButtons) {
+    DisposableEffect(selectedButtons, hiddenButtons) {
       onDispose {
         if (!isReset) {
           prefToEdit.set(selectedButtons.joinToString(","))
+          if (region == ControlRegion.MORE_SHEET) {
+            preferences.moreSheetControlsHidden.set(hiddenButtons.joinToString(",") { it.name })
+          }
+          // Keep the shared layout tree in sync so the in-player editor sees the same thing. The More
+          // sheet is not part of the tree (it is its own ordered list), so skip it.
+          val treeRegion =
+            when (region) {
+              ControlRegion.TOP_RIGHT -> LayoutRegion.TOP_RIGHT
+              ControlRegion.BOTTOM_RIGHT -> LayoutRegion.BOTTOM_RIGHT
+              ControlRegion.BOTTOM_LEFT -> LayoutRegion.BOTTOM_LEFT
+              ControlRegion.PORTRAIT_BOTTOM -> LayoutRegion.PORTRAIT_BOTTOM
+              ControlRegion.MORE_SHEET -> null
+            }
+          if (treeRegion != null) {
+            val current = preferences.playerLayout()
+            val nodes =
+              if (selectedButtons.isEmpty()) {
+                emptyList()
+              } else {
+                listOf(LayoutNode.Group(buttons = selectedButtons))
+              }
+            // Settle only the edited orientation: normalize() dedupes globally, which would strip
+            // portrait buttons that the landscape tree legitimately also uses.
+            preferences.setPlayerLayoutSettled(
+              current.with(treeRegion, RegionLayout(nodes)),
+              treeRegion,
+            )
+          }
         }
       }
     }
@@ -164,32 +220,31 @@ data class ControlLayoutEditorScreen(
         onConfirm = {
           isReset = true
           prefToEdit.deleteAndGet()
-          backstack.removeLastOrNull()
+          if (region == ControlRegion.MORE_SHEET) preferences.moreSheetControlsHidden.delete()
+          backstack.navigateBack()
         },
         onCancel = { showResetDialog = false },
       )
     }
 
-    Scaffold(
-      topBar = {
-        TopAppBar(
-          title = { Text(text = title) },
-          navigationIcon = {
-            IconButton(onClick = backstack::removeLastOrNull) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.control_layout_back))
-            }
-          },
-          actions = {
-            IconButton(onClick = { showResetDialog = true }) {
-              Icon(Icons.Outlined.Restore, contentDescription = stringResource(R.string.control_layout_reset_to_default))
-            }
-          },
-        )
+    CollapsibleHeaderScreen(
+      title = title,
+      showBackButton = true,
+      onBackClick = backstack::navigateBack,
+      actions = {
+        IconButton(onClick = { showResetDialog = true }) {
+          Icon(Icons.Outlined.Restore, contentDescription = stringResource(R.string.control_layout_reset_to_default))
+        }
       },
-    ) { padding ->
+    ) { contentModifier ->
       ProvidePreferenceLocals {
         val gridState = rememberLazyGridState()
-        val availableButtons = remember { allPlayerButtons.filter { it != PlayerButton.NONE } }
+        val availableButtons = remember(region) {
+          allPlayerButtons.filter {
+            it != PlayerButton.NONE &&
+              ((region != ControlRegion.PORTRAIT_BOTTOM && region != ControlRegion.MORE_SHEET) || it != PlayerButton.MORE_OPTIONS)
+          }
+        }
         val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
           val fromKey = from.key as? PlayerButton
           val toKey = to.key as? PlayerButton
@@ -208,9 +263,7 @@ data class ControlLayoutEditorScreen(
           contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
           horizontalArrangement = Arrangement.spacedBy(4.dp),
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(padding)
+          modifier = contentModifier.fillMaxSize()
         ) {
           item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
@@ -281,7 +334,10 @@ data class ControlLayoutEditorScreen(
                   PlayerButtonChip(
                     button = button,
                     enabled = true,
-                    onClick = { selectedButtons = selectedButtons - button },
+                    onClick = {
+                      selectedButtons = selectedButtons - button
+                      if (region == ControlRegion.MORE_SHEET) hiddenButtons = hiddenButtons + button
+                    },
                     badgeIcon = Icons.Default.RemoveCircle,
                     badgeColor = Color(0xFFEF5350),
                   )
@@ -311,7 +367,10 @@ data class ControlLayoutEditorScreen(
                   PlayerButtonChip(
                     button = button,
                     enabled = isEnabled,
-                    onClick = { selectedButtons = selectedButtons + button },
+                    onClick = {
+                      selectedButtons = selectedButtons + button
+                      if (region == ControlRegion.MORE_SHEET) hiddenButtons = hiddenButtons - button
+                    },
                     badgeIcon = Icons.Default.AddCircle,
                     badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                   )

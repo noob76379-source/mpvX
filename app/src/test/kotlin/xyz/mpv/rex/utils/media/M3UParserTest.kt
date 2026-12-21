@@ -38,7 +38,7 @@ class M3UParserTest {
 
   @Test
   fun parseContent_reporterSample508_returnsFourItems() {
-    // Regression fixture from upstream issue #508: a local M3U mixing plain streams and an .m3u8 entry.
+    // Exact sample from issue #508: a local .m3u mixing plain streams and an .m3u8 entry
     val m3uContent = """
       #EXTM3U
       #EXTINF:0,RP main 128
@@ -61,7 +61,10 @@ class M3UParserTest {
     assertEquals("RP mellow 128", success.items[1].title)
     assertEquals("http://stream.radioparadise.com/mellow-128", success.items[1].url)
     assertEquals("Kafa Radyo", success.items[2].title)
-    assertEquals("https://moondigitaledge2.radyotvonline.net/kafaradyo/playlist.m3u8", success.items[2].url)
+    assertEquals(
+      "https://moondigitaledge2.radyotvonline.net/kafaradyo/playlist.m3u8",
+      success.items[2].url
+    )
     assertEquals("Radyo 45lik", success.items[3].title)
     assertEquals("https://stream.radyo45lik.com:4545/", success.items[3].url)
   }

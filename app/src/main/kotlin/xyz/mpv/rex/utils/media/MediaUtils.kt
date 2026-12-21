@@ -43,6 +43,7 @@ import org.koin.core.component.inject
  * bypassing MediaUtils.
  */
 object MediaUtils : KoinComponent {
+  private const val MAX_INTENT_PLAYLIST_ITEMS = 200
   private val metadataCache: VideoMetadataCacheRepository by inject()
   private val playbackStateRepository: PlaybackStateRepository by inject()
   private val playerPreferences: PlayerPreferences by inject()
@@ -104,18 +105,25 @@ object MediaUtils : KoinComponent {
             // Use runBlocking as this is called from UI thread but we need the metadata
             // Better would be to make playFile suspend, but that requires UI changes everywhere
             kotlinx.coroutines.runBlocking {
-              // 1. Check for saved orientation in DB
-              val state = playbackStateRepository.getVideoDataByTitle(fileName)
-              if (state?.savedOrientation != null) {
-                it.putExtra("saved_orientation", state.savedOrientation)
-              }
-              
-              // 2. Check metadata cache for dimensions and rotation
+              // 1. Check metadata cache for dimensions, rotation, and duration
               val metadata = metadataCache.getOrExtractMetadata(file, uri, fileName)
               if (metadata != null) {
                 it.putExtra("width", metadata.width)
                 it.putExtra("height", metadata.height)
                 it.putExtra("rotation", metadata.rotation)
+              }
+
+              // 2. Check for saved orientation in DB using content key (size + duration)
+              val state = PlaybackStateKeys.resolve(
+                repository = playbackStateRepository,
+                filePath = file.absolutePath,
+                legacyName = fileName,
+                knownSizeBytes = file.length(),
+                knownDurationMs = metadata?.durationMs ?: 0L,
+                metadataCache = metadataCache,
+              ).existing
+              if (state?.savedOrientation != null) {
+                it.putExtra("saved_orientation", state.savedOrientation)
               }
             }
           }
@@ -130,15 +138,22 @@ object MediaUtils : KoinComponent {
           if (file.exists() && !xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(file)) {
             val fileName = file.name
             kotlinx.coroutines.runBlocking {
-              val state = playbackStateRepository.getVideoDataByTitle(fileName)
-              if (state?.savedOrientation != null) {
-                it.putExtra("saved_orientation", state.savedOrientation)
-              }
               val metadata = metadataCache.getOrExtractMetadata(file, source, fileName)
               if (metadata != null) {
                 it.putExtra("width", metadata.width)
                 it.putExtra("height", metadata.height)
                 it.putExtra("rotation", metadata.rotation)
+              }
+              val state = PlaybackStateKeys.resolve(
+                repository = playbackStateRepository,
+                filePath = file.absolutePath,
+                legacyName = fileName,
+                knownSizeBytes = file.length(),
+                knownDurationMs = metadata?.durationMs ?: 0L,
+                metadataCache = metadataCache,
+              ).existing
+              if (state?.savedOrientation != null) {
+                it.putExtra("saved_orientation", state.savedOrientation)
               }
             }
           }
@@ -164,14 +179,16 @@ object MediaUtils : KoinComponent {
     }
 
     val isAudio = when (source) {
-      is Video -> source.isAudio
+      is Video -> source.isAudio && !xyz.mpv.rex.utils.storage.FileTypeUtils.isVideoFile(File(source.path))
       is String -> {
         val path = if (source.startsWith("file://")) source.removePrefix("file://") else source
-        xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(File(path))
+        val file = File(path)
+        xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(file) && !xyz.mpv.rex.utils.storage.FileTypeUtils.isVideoFile(file)
       }
       is Uri -> {
         val path = source.path ?: ""
-        xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(File(path))
+        val file = File(path)
+        xyz.mpv.rex.utils.storage.FileTypeUtils.isAudioFile(file) && !xyz.mpv.rex.utils.storage.FileTypeUtils.isVideoFile(file)
       }
       else -> false
     }
@@ -198,7 +215,14 @@ object MediaUtils : KoinComponent {
           }
         }
 
-        startHeadless(uris, startIndex, title, launchSource = launchSource)
+        startHeadless(
+          uris = uris,
+          startIndex = startIndex,
+          title = title,
+          launchSource = launchSource,
+          sizeBytes = (source as? Video)?.size ?: 0L,
+          durationMs = (source as? Video)?.duration ?: 0L,
+        )
         return
       }
     }
@@ -224,6 +248,7 @@ object MediaUtils : KoinComponent {
     context: Context,
     launchSource: String? = "playlist",
     playlistId: Int? = null,
+    isM3uPlaylist: Boolean = false,
   ) {
     if (videos.isEmpty() || startIndex < 0 || startIndex >= videos.size) return
 
@@ -251,9 +276,15 @@ object MediaUtils : KoinComponent {
     intent.putExtra("rotation", firstVideo.rotation)
     firstVideo.savedOrientation?.let { intent.putExtra("saved_orientation", it) }
     
-    // Pass playlist data
-    intent.putParcelableArrayListExtra("playlist", ArrayList(videos.map { it.uri }))
+    // Pass playlist data (titles carry e.g. EXTINF / YouTube titles).
+    // For large DB-backed playlists, omit the Intent arrays to stay safely below
+    // Android's ~1 MB Binder limit; PlayerActivity loads all items by playlist_id.
+    if (playlistId == null || videos.size <= MAX_INTENT_PLAYLIST_ITEMS) {
+      intent.putParcelableArrayListExtra("playlist", ArrayList(videos.map { it.uri }))
+      intent.putStringArrayListExtra("playlist_titles", ArrayList(videos.map { it.displayName }))
+    }
     intent.putExtra("playlist_index", startIndex)
+    intent.putExtra("is_m3u_playlist", isM3uPlaylist)
     launchSource?.let { intent.putExtra("launch_source", it) }
     playlistId?.let { intent.putExtra("playlist_id", it) }
     
@@ -261,7 +292,7 @@ object MediaUtils : KoinComponent {
     intent.putExtra("title", firstVideo.displayName)
 
     // Direct mini player mode: start headless playback with the full playlist for audio files.
-    if (playerPreferences.playInMiniPlayerDirectly.get() && firstVideo.isAudio) {
+    if (playerPreferences.playInMiniPlayerDirectly.get() && firstVideo.isAudio && !xyz.mpv.rex.utils.storage.FileTypeUtils.isVideoFile(File(firstVideo.path))) {
       val uris = videos.map { video ->
         if (video.uri.scheme == null &&
           (video.path.startsWith("/") || video.path.startsWith("file://"))
@@ -272,7 +303,15 @@ object MediaUtils : KoinComponent {
           video.uri
         }
       }
-      startHeadless(uris, startIndex, firstVideo.displayName, launchSource = launchSource, playlistId = playlistId)
+      startHeadless(
+        uris = uris,
+        startIndex = startIndex,
+        title = firstVideo.displayName,
+        launchSource = launchSource,
+        playlistId = playlistId,
+        sizeBytes = firstVideo.size,
+        durationMs = firstVideo.duration,
+      )
       return
     }
 
@@ -304,7 +343,16 @@ object MediaUtils : KoinComponent {
         video.uri
       }
     }
-    startHeadless(uris, startIndex, videos[startIndex].displayName, launchSource = launchSource, playlistId = playlistId)
+    val startVideo = videos[startIndex]
+    startHeadless(
+      uris = uris,
+      startIndex = startIndex,
+      title = startVideo.displayName,
+      launchSource = launchSource,
+      playlistId = playlistId,
+      sizeBytes = startVideo.size,
+      durationMs = startVideo.duration,
+    )
   }
 
   /**
@@ -317,10 +365,20 @@ object MediaUtils : KoinComponent {
     title: String,
     launchSource: String? = null,
     playlistId: Int? = null,
+    sizeBytes: Long = 0L,
+    durationMs: Long = 0L,
   ) {
     val resumeSec = kotlinx.coroutines.runBlocking {
       runCatching {
-        playbackStateRepository.getVideoDataByTitle(title)?.lastPosition ?: 0
+        val startPath = uris.getOrNull(startIndex)?.takeIf { it.scheme == "file" }?.path
+        PlaybackStateKeys.resolve(
+          repository = playbackStateRepository,
+          filePath = startPath,
+          legacyName = title,
+          knownSizeBytes = sizeBytes,
+          knownDurationMs = durationMs,
+          metadataCache = metadataCache,
+        ).existing?.lastPosition ?: 0
       }.getOrDefault(0)
     }
     headlessPlaybackController.startHeadless(

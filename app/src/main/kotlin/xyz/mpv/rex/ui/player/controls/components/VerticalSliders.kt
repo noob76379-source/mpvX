@@ -30,6 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.animation.core.FastOutSlowInEasing
 import org.koin.compose.koinInject
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.ControlSurfaceColors
+import xyz.mpv.rex.preferences.LocalControlStyle
+import xyz.mpv.rex.preferences.controlBorderWidth
+import xyz.mpv.rex.preferences.surfaceColors
 import xyz.mpv.rex.preferences.preference.collectAsState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +78,8 @@ fun VerticalSlider(
   val enableBounceAnimation by appearancePrefs.enableBounceAnimation.collectAsState()
   val enableGlass by appearancePrefs.enableGlassPlayerControls.collectAsState()
 
+  val matchTheme by appearancePrefs.matchPlayerControlsToTheme.collectAsState()
+
   val trackWidthAnim = remember { Animatable(22f) }
 
   // Listen for changes to the interaction state (touching vs. released)
@@ -104,12 +110,13 @@ fun VerticalSlider(
 
   val trackWidth = trackWidthAnim.value.dp
 
+  val (trackShape, trackStyle) = rememberSliderStyle(enableGlass, matchTheme)
   val trackModifier = if (enableGlass) {
     Modifier.glassSurface(
-      shape = RoundedCornerShape(16.dp),
-      backgroundColor = Color.White.copy(alpha = 0.05f),
-      borderColor = Color.White.copy(alpha = 0.15f),
-      borderWidth = 1.dp,
+      shape = trackShape,
+      backgroundColor = trackStyle.glassBackground,
+      borderColor = trackStyle.glassBorder,
+      borderWidth = controlBorderWidth,
       outerShadowColor = Color.Black.copy(alpha = 0.00f),
       outerShadowBlur = 0.dp,
       outerShadowOffsetX = 0.dp,
@@ -125,11 +132,9 @@ fun VerticalSlider(
     )
   } else {
     Modifier
-      .background(MaterialTheme.colorScheme.background)
-      .border(
-        width = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        shape = RoundedCornerShape(16.dp),
+      .background(trackStyle.surface, trackShape)
+      .then(
+        if (trackStyle.border != null) Modifier.border(trackStyle.border!!, trackShape) else Modifier
       )
   }
 
@@ -146,7 +151,7 @@ fun VerticalSlider(
       modifier = Modifier
         .fillMaxHeight()
         .width(trackWidth)
-        .clip(RoundedCornerShape(16.dp))
+        .clip(trackShape)
         .then(trackModifier),
       contentAlignment = Alignment.BottomCenter,
     ) {
@@ -171,6 +176,22 @@ fun VerticalSlider(
       }
     }
   }
+}
+
+
+/**
+ * Single source of truth for slider colours and shape, so the two VerticalSlider
+ * overloads and the BrightnessSlider/VolumeSlider containers stay in lockstep with
+ * [xyz.mpv.rex.preferences.ControlStyle]. The player provides [LocalControlStyle]
+ * (see PlayerControls.kt: `CompositionLocalProvider(LocalControlStyle provides ...)`).
+ */
+@Composable
+private fun rememberSliderStyle(
+  enableGlass: Boolean,
+  matchTheme: Boolean,
+): Pair<androidx.compose.foundation.shape.RoundedCornerShape, ControlSurfaceColors> {
+  val style = LocalControlStyle.current
+  return style.shape to style.surfaceColors(useGlass = enableGlass, matchTheme = matchTheme)
 }
 
 @Composable
@@ -219,12 +240,13 @@ fun VerticalSlider(
 
   val trackWidth = trackWidthAnim.value.dp
 
+  val (trackShape, trackStyle) = rememberSliderStyle(enableGlass, false)
   val trackModifier = if (enableGlass) {
     Modifier.glassSurface(
-      shape = RoundedCornerShape(16.dp),
-      backgroundColor = Color.White.copy(alpha = 0.05f),
-      borderColor = Color.White.copy(alpha = 0.15f),
-      borderWidth = 1.dp,
+      shape = trackShape,
+      backgroundColor = trackStyle.glassBackground,
+      borderColor = trackStyle.glassBorder,
+      borderWidth = controlBorderWidth,
       outerShadowColor = Color.Black.copy(alpha = 0.00f),
       outerShadowBlur = 0.dp,
       outerShadowOffsetX = 0.dp,
@@ -240,11 +262,9 @@ fun VerticalSlider(
     )
   } else {
     Modifier
-      .background(MaterialTheme.colorScheme.background)
-      .border(
-        width = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        shape = RoundedCornerShape(16.dp),
+      .background(trackStyle.surface, trackShape)
+      .then(
+        if (trackStyle.border != null) Modifier.border(trackStyle.border!!, trackShape) else Modifier
       )
   }
 
@@ -260,7 +280,7 @@ fun VerticalSlider(
       modifier = Modifier
         .fillMaxHeight()
         .width(trackWidth)
-        .clip(RoundedCornerShape(16.dp))
+        .clip(trackShape)
         .then(trackModifier),
       contentAlignment = Alignment.BottomCenter,
     ) {
@@ -294,15 +314,43 @@ fun BrightnessSlider(
   modifier: Modifier = Modifier,
   isActive: Boolean = false
 ) {
+  val appearancePrefs = koinInject<AppearancePreferences>()
+  val enableGlass by appearancePrefs.enableGlassPlayerControls.collectAsState()
+  val matchTheme by appearancePrefs.matchPlayerControlsToTheme.collectAsState()
+
+  val (sliderShape, sliderStyle) = rememberSliderStyle(enableGlass, matchTheme)
+  val glassModifier = if (enableGlass) {
+    Modifier.glassSurface(
+      shape = sliderShape,
+      backgroundColor = sliderStyle.glassBackground,
+      borderColor = sliderStyle.glassBorder,
+      borderWidth = controlBorderWidth,
+      outerShadowColor = Color.Black.copy(alpha = 0.00f),
+      outerShadowBlur = 0.dp,
+      outerShadowOffsetX = 0.dp,
+      outerShadowOffsetY = 0.dp,
+      innerHighlightColor = Color.White.copy(alpha = 0.35f),
+      innerHighlightBlur = 5.dp,
+      innerHighlightOffsetX = (-2).dp,
+      innerHighlightOffsetY = (-2).dp,
+      innerShadowColor = Color.Black.copy(alpha = 0.35f),
+      innerShadowBlur = 5.dp,
+      innerShadowOffsetX = 2.dp,
+      innerShadowOffsetY = 2.dp
+    )
+  } else {
+    Modifier
+  }
+
   val coercedBrightness = brightness.coerceIn(range)
   Surface(
-    modifier = modifier,
-    shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-    contentColor = MaterialTheme.colorScheme.onSurface,
+    modifier = modifier.then(glassModifier),
+    shape = sliderShape,
+    color = sliderStyle.surface,
+    contentColor = sliderStyle.content,
     tonalElevation = 0.dp,
     shadowElevation = 0.dp,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+    border = sliderStyle.border,
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
@@ -341,15 +389,43 @@ fun VolumeSlider(
   displayAsPercentage: Boolean = false,
   isActive: Boolean = false
 ) {
+  val appearancePrefs = koinInject<AppearancePreferences>()
+  val enableGlass by appearancePrefs.enableGlassPlayerControls.collectAsState()
+  val matchTheme by appearancePrefs.matchPlayerControlsToTheme.collectAsState()
+
+  val (sliderShape, sliderStyle) = rememberSliderStyle(enableGlass, matchTheme)
+  val glassModifier = if (enableGlass) {
+    Modifier.glassSurface(
+      shape = sliderShape,
+      backgroundColor = sliderStyle.glassBackground,
+      borderColor = sliderStyle.glassBorder,
+      borderWidth = controlBorderWidth,
+      outerShadowColor = Color.Black.copy(alpha = 0.00f),
+      outerShadowBlur = 0.dp,
+      outerShadowOffsetX = 0.dp,
+      outerShadowOffsetY = 0.dp,
+      innerHighlightColor = Color.White.copy(alpha = 0.35f),
+      innerHighlightBlur = 5.dp,
+      innerHighlightOffsetX = (-2).dp,
+      innerHighlightOffsetY = (-2).dp,
+      innerShadowColor = Color.Black.copy(alpha = 0.35f),
+      innerShadowBlur = 5.dp,
+      innerShadowOffsetX = 2.dp,
+      innerShadowOffsetY = 2.dp
+    )
+  } else {
+    Modifier
+  }
+
   val percentage = (percentage(volume, range) * 100).roundToInt()
   Surface(
-    modifier = modifier,
-    shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-    contentColor = MaterialTheme.colorScheme.onSurface,
+    modifier = modifier.then(glassModifier),
+    shape = sliderShape,
+    color = sliderStyle.surface,
+    contentColor = sliderStyle.content,
     tonalElevation = 0.dp,
     shadowElevation = 0.dp,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+    border = sliderStyle.border,
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),

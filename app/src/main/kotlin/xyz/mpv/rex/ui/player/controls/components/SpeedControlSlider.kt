@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.koin.compose.koinInject
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.ControlSurfaceColors
+import xyz.mpv.rex.preferences.LocalControlStyle
+import xyz.mpv.rex.preferences.controlBorderWidth
+import xyz.mpv.rex.preferences.surfaceColors
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.ui.theme.spacing
 
@@ -72,13 +76,20 @@ fun CompactSpeedIndicator(
 
   val appearancePreferences = koinInject<AppearancePreferences>()
   val enableGlass by appearancePreferences.enableGlassPlayerControls.collectAsState()
+  val matchTheme by appearancePreferences.matchPlayerControlsToTheme.collectAsState()
+
+  val style = LocalControlStyle.current
+  val chipShape = style.shape
+  val resolved: ControlSurfaceColors =
+    style.surfaceColors(useGlass = enableGlass, matchTheme = matchTheme)
+  val contentColor = resolved.content
 
   val glassModifier = if (enableGlass) {
     Modifier.glassSurface(
-      shape = RoundedCornerShape(100.dp),
-      backgroundColor = Color.White.copy(alpha = 0.05f),
-      borderColor = Color.White.copy(alpha = 0.15f),
-      borderWidth = 1.dp,
+      shape = chipShape,
+      backgroundColor = resolved.glassBackground,
+      borderColor = resolved.glassBorder,
+      borderWidth = controlBorderWidth,
       outerShadowColor = Color.Black.copy(alpha = 0.00f),
       outerShadowBlur = 0.dp,
       outerShadowOffsetX = 0.dp,
@@ -97,27 +108,24 @@ fun CompactSpeedIndicator(
   }
 
   Surface(
-    shape = RoundedCornerShape(100.dp),
-    color = if (enableGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-    contentColor = MaterialTheme.colorScheme.onSurface,
+    shape = chipShape,
+    color = resolved.surface,
+    contentColor = resolved.content,
     tonalElevation = 0.dp,
     shadowElevation = 0.dp,
-    border = if (enableGlass) null else BorderStroke(
-      1.dp,
-      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-    ),
+    border = resolved.border,
     modifier = modifier.then(glassModifier)
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.Center,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
       Icon(
         imageVector = Icons.Default.FastForward,
         contentDescription = null,
         modifier = Modifier.size(16.dp),
-        tint = MaterialTheme.colorScheme.onSurface
+        tint = contentColor
       )
       
       Row(
@@ -129,7 +137,7 @@ fun CompactSpeedIndicator(
                 text = "$prefix ",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                color = contentColor.copy(alpha = 0.9f)
             )
         }
 
@@ -155,14 +163,14 @@ fun CompactSpeedIndicator(
               fontSize = 14.sp,
               fontWeight = FontWeight.ExtraBold,
               style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSurface
+              color = contentColor
             )
             Text(
               text = "x",
               fontSize = 12.sp,
               fontWeight = FontWeight.Bold,
               modifier = Modifier.padding(start = 1.dp),
-              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+              color = contentColor.copy(alpha = 0.75f)
             )
           }
         }
@@ -172,18 +180,19 @@ fun CompactSpeedIndicator(
                 text = " $suffix",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                color = contentColor.copy(alpha = 0.9f)
             )
         }
 
         if (onReset != null) {
+            val resetShape = RoundedCornerShape(10.dp)
             Spacer(modifier = Modifier.size(MaterialTheme.spacing.small))
             Surface(
-                shape = CircleShape,
-                color = if (enableGlass) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = resetShape,
+                color = if (enableGlass) Color.White.copy(alpha = 0.15f) else if (matchTheme) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier
                     .size(24.dp)
-                    .clip(CircleShape)
+                    .clip(resetShape)
                     .clickable { onReset() }
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -191,7 +200,7 @@ fun CompactSpeedIndicator(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Reset Speed",
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = if (matchTheme && !enableGlass) MaterialTheme.colorScheme.primary else contentColor
                     )
                 }
             }

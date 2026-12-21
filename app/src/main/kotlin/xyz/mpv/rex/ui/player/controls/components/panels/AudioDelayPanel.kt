@@ -1,106 +1,240 @@
-@file:Suppress("ktlint:standard:no-wildcard-imports")
-
 package xyz.mpv.rex.ui.player.controls.components.panels
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FormatClear
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.constraintlayout.compose.ConstraintLayout
+import `is`.xyz.mpv.MPVLib
+import kotlinx.coroutines.delay
+import org.koin.compose.koinInject
 import xyz.mpv.rex.R
 import xyz.mpv.rex.preferences.AudioPreferences
+import xyz.mpv.rex.presentation.components.OutlinedNumericChooser
+import xyz.mpv.rex.presentation.components.PlayerSheet
 import xyz.mpv.rex.ui.theme.spacing
-import `is`.xyz.mpv.MPVLib
-import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 @Composable
 fun AudioDelayPanel(
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val preferences = koinInject<AudioPreferences>()
-  
-  DraggablePanel(
+  PlayerSheet(
+    onDismissRequest = onDismissRequest,
     modifier = modifier,
-    header = {
-      AudioDelayCardTitle(onClose = onDismissRequest)
-    }
+    headerTitle = stringResource(R.string.player_sheets_audio_delay_card_title),
   ) {
-    val delay by MPVLib.propDouble["audio-delay"].collectAsState()
-    val delayFloat by remember { derivedStateOf { (delay ?: 0.0).toFloat() } }
-
-    DelayCard(
-      delay = delayFloat,
-      onDelayChange = {
-        val delayInSeconds = it.toDouble()
-        MPVLib.setPropertyDouble("audio-delay", delayInSeconds)
-      },
-      onApply = { preferences.defaultAudioDelay.set((delayFloat * 1000).roundToInt()) },
-      onReset = { MPVLib.setPropertyDouble("audio-delay", 0.0) },
-      delayType = DelayType.Audio,
-    )
+    AudioDelayContent()
   }
 }
 
-// Ensure the AudioDelayPanel also uses the content version as DraggablePanel wraps it
 @Composable
-fun DelayCard(
-    delay: Float,
-    onDelayChange: (Float) -> Unit,
-    onApply: () -> Unit,
-    onReset: () -> Unit,
-    delayType: DelayType,
-) {
-    DelayCardContent(
-        delay = delay,
-        onDelayChange = onDelayChange,
-        onApply = onApply,
-        onReset = onReset,
-        delayType = delayType
-    )
-}
-
-@Composable
-fun AudioDelayCardTitle(
-  onClose: () -> Unit,
+private fun AudioDelayContent(
   modifier: Modifier = Modifier,
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween,
+  val preferences = koinInject<AudioPreferences>()
+  val delay by MPVLib.propDouble["audio-delay"].collectAsState()
+  val delayFloat by remember { derivedStateOf { (delay ?: 0.0).toFloat() } }
+
+  Column(
     modifier = modifier
       .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
       .padding(horizontal = MaterialTheme.spacing.medium)
-      .padding(top = MaterialTheme.spacing.small),
+      .padding(bottom = MaterialTheme.spacing.large),
+    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
   ) {
-    Text(
-      stringResource(R.string.player_sheets_audio_delay_card_title),
-      style = MaterialTheme.typography.titleLarge,
-    )
-    Spacer(Modifier.weight(1f))
-    IconButton(onClick = onClose) {
-      Icon(Icons.Default.Close, null, modifier = Modifier.size(32.dp))
+    // Stepper & Quick Adjustment Section
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        ) {
+          Icon(
+            Icons.Default.Audiotrack,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = stringResource(R.string.player_sheets_sub_delay_card_delay),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+        TextButton(onClick = { MPVLib.setPropertyDouble("audio-delay", 0.0) }) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Default.FormatClear, null, modifier = Modifier.size(16.dp))
+            Text(stringResource(R.string.generic_reset))
+          }
+        }
+      }
+
+      OutlinedNumericChooser(
+        value = delayFloat,
+        onChange = { MPVLib.setPropertyDouble("audio-delay", it.toDouble()) },
+        step = 0.05f,
+        min = -100f,
+        max = 100f,
+        suffix = { Text("s") },
+        valueFormatter = { "%.2f".format(it) },
+      )
+
+      // Quick adjustment chips
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        listOf(-0.5f, -0.1f, 0.0f, 0.1f, 0.5f).forEach { step ->
+          FilterChip(
+            selected = false,
+            onClick = {
+              val newDelay = if (step == 0.0f) 0.0 else (delayFloat + step).toDouble()
+              MPVLib.setPropertyDouble("audio-delay", newDelay)
+            },
+            label = {
+              Text(
+                if (step == 0.0f) "0s" else if (step > 0) "+${step}s" else "${step}s",
+                style = MaterialTheme.typography.labelSmall,
+              )
+            },
+          )
+        }
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+    // A/V Sync Calibration Card
+    OutlinedCard(
+      shape = MaterialTheme.shapes.extraLarge,
+      colors = androidx.compose.material3.CardDefaults.outlinedCardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f),
+      ),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(MaterialTheme.spacing.medium),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        ) {
+          Icon(
+            Icons.Default.Sync,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = "A/V Sync Assistant",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+
+        var isDirectionPositive by remember { mutableStateOf<Boolean?>(null) }
+        var timerStart by remember { mutableStateOf<Long?>(null) }
+        var finalDelay by remember { mutableStateOf(delayFloat) }
+
+        LaunchedEffect(isDirectionPositive) {
+          if (isDirectionPositive == null) {
+            MPVLib.setPropertyDouble("audio-delay", finalDelay.toDouble())
+            return@LaunchedEffect
+          }
+          finalDelay = delayFloat
+          val startTime = System.currentTimeMillis()
+          timerStart = startTime
+          val startingDelay = finalDelay
+          while (isDirectionPositive != null && timerStart != null) {
+            val elapsed = System.currentTimeMillis() - startTime
+            val direction = isDirectionPositive ?: break
+            finalDelay = startingDelay + (if (direction) elapsed / 1000f else -elapsed / 1000f)
+            delay(20)
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        ) {
+          Button(
+            onClick = {
+              isDirectionPositive = if (isDirectionPositive == null) true else null
+            },
+            modifier = Modifier.weight(1f),
+            enabled = isDirectionPositive != true,
+          ) {
+            Text(stringResource(R.string.player_sheets_sub_delay_audio_sound_heard))
+          }
+
+          Button(
+            onClick = {
+              isDirectionPositive = if (isDirectionPositive == null) false else null
+            },
+            modifier = Modifier.weight(1f),
+            enabled = isDirectionPositive != false,
+          ) {
+            Text(stringResource(R.string.player_sheets_sub_delay_sound_sound_spotted))
+          }
+        }
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+    // Set as Default Action
+    Button(
+      onClick = { preferences.defaultAudioDelay.set((delayFloat * 1000).roundToInt()) },
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(stringResource(R.string.player_sheets_delay_set_as_default))
+      }
     }
   }
 }

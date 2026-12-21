@@ -46,45 +46,36 @@ jobs:
           ls -lah "$RELEASE_DIR"
 
       - name: Sign APKs
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          set -euo pipefail
+          set -e
           RELEASE_DIR="app/build/outputs/apk/release"
-          KEYSTORE="$RUNNER_TEMP/mpvX.jks"
-
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$KEYSTORE"
-
-          if [ ! -s "$KEYSTORE" ]; then
-            echo "Keystore was not decoded or is empty"
-            exit 1
-          fi
-
+          
+          echo "${{ secrets.SIGNING_KEYSTORE }}" | base64 -d > release.keystore
+          
           APK_COUNT=$(find "$RELEASE_DIR" -name "app-*-release-unsigned.apk" -type f | wc -l)
           if [ "$APK_COUNT" -eq 0 ]; then
             echo "No unsigned APK files found"
             ls -lah "$RELEASE_DIR"
+            rm release.keystore
             exit 1
           fi
-
+          
           find "$RELEASE_DIR" -name "app-*-release-unsigned.apk" -type f | while read -r apk; do
             signed_apk="${apk/-unsigned/}"
-
-            "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
-              --ks "$KEYSTORE" \
-              --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass "pass:$KEYSTORE_PASSWORD" \
-              --key-pass "pass:$KEY_PASSWORD" \
+          
+            $ANDROID_HOME/build-tools/34.0.0/apksigner sign \
+              --ks release.keystore \
+              --ks-key-alias "${{ secrets.SIGNING_KEY_ALIAS }}" \
+              --ks-pass "pass:${{ secrets.SIGNING_STORE_PASSWORD }}" \
+              --key-pass "pass:${{ secrets.KEY_PASSWORD }}" \
               --out "$signed_apk" \
               "$apk"
-
-            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$signed_apk"
+          
+            $ANDROID_HOME/build-tools/34.0.0/apksigner verify "$signed_apk"
             rm "$apk"
           done
-
-          rm -f "$KEYSTORE"
+          
+          rm release.keystore
           ls -lh "$RELEASE_DIR"/app-*-release.apk
 
       - name: Copy build artifacts
@@ -93,7 +84,7 @@ jobs:
           apks=("universal" "arm64-v8a" "armeabi-v7a" "x86" "x86_64")
           for abi in "${apks[@]}"; do
             src="app/build/outputs/apk/release/app-${abi}-release.apk"
-            dst="mpvX-${abi}-${VERSION_TAG}.apk"
+            dst="REX-Player-${abi}-${VERSION_TAG}.apk"
             if [ ! -f "$src" ]; then
               echo "::error file=$src::Signed APK for $abi was not found"
               exit 1
@@ -103,14 +94,14 @@ jobs:
             varname="apk_${abi//-/_}_sha256"
             echo "$varname=$checksum" >> "$GITHUB_ENV"
           done
-
-          ls -lah mpvX-*.apk
+          
+          ls -lah REX-Player-*.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
-          name: mpvX ${{ env.VERSION_TAG }}
+          name: REX Player ${{ env.VERSION_TAG }}
           body: |
             ---
             ### Checksums
@@ -123,11 +114,11 @@ jobs:
             | x86 | ${{ env.apk_x86_sha256 }} |
             | x86_64 | ${{ env.apk_x86_64_sha256 }} |
           files: |
-            mpvX-universal-${{ env.VERSION_TAG }}.apk
-            mpvX-arm64-v8a-${{ env.VERSION_TAG }}.apk
-            mpvX-armeabi-v7a-${{ env.VERSION_TAG }}.apk
-            mpvX-x86-${{ env.VERSION_TAG }}.apk
-            mpvX-x86_64-${{ env.VERSION_TAG }}.apk
+            REX-Player-universal-${{ env.VERSION_TAG }}.apk
+            REX-Player-arm64-v8a-${{ env.VERSION_TAG }}.apk
+            REX-Player-armeabi-v7a-${{ env.VERSION_TAG }}.apk
+            REX-Player-x86-${{ env.VERSION_TAG }}.apk
+            REX-Player-x86_64-${{ env.VERSION_TAG }}.apk
           draft: true
           prerelease: false
         env:

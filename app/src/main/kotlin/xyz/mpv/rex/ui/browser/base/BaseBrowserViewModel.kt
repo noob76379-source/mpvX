@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import xyz.mpv.rex.database.repository.VideoMetadataCacheRepository
 import xyz.mpv.rex.domain.media.model.Video
 import xyz.mpv.rex.domain.playbackstate.repository.PlaybackStateRepository
+import xyz.mpv.rex.preferences.BrowserPreferences
 import xyz.mpv.rex.preferences.UiPreferences
 import xyz.mpv.rex.preferences.UiSettings
 import xyz.mpv.rex.repository.MediaFileRepository
@@ -14,27 +15,30 @@ import xyz.mpv.rex.utils.history.RecentlyPlayedOps
 import xyz.mpv.rex.utils.media.MediaLibraryEvents
 import xyz.mpv.rex.utils.permission.PermissionUtils.StorageOps
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
+import kotlinx.coroutines.FlowPreview
+
 /**
  * Base ViewModel for browser screens with shared functionality
  * handles common UI states and data management.
- *
+ * 
  * @param T The type of items displayed in the list
  */
 @OptIn(FlowPreview::class)
@@ -42,11 +46,12 @@ abstract class BaseBrowserViewModel<T>(
   application: Application,
 ) : AndroidViewModel(application),
   KoinComponent {
-
+  
   protected val metadataCache: VideoMetadataCacheRepository by inject()
   protected val uiPreferences: UiPreferences by inject()
   protected val playbackStateRepository: PlaybackStateRepository by inject()
-
+  protected val browserPreferences: BrowserPreferences by inject()
+  
   // Common UI States
   val uiSettings: StateFlow<UiSettings> = uiPreferences.observeUiSettings()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), uiPreferences.getUiSettings())
@@ -56,6 +61,9 @@ abstract class BaseBrowserViewModel<T>(
 
   protected val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+  protected val _hasLoaded = MutableStateFlow(false)
+  val hasLoaded: StateFlow<Boolean> = _hasLoaded.asStateFlow()
 
   /**
    * Observable recently played file path for highlighting
@@ -87,6 +95,15 @@ abstract class BaseBrowserViewModel<T>(
   abstract fun loadData()
 
   init {
+    // Initial load tracking: mark as loaded as soon as initial load finishes or items are populated
+    viewModelScope.launch {
+      combine(_isLoading, _items) { loading, currentItems ->
+        !loading || currentItems.isNotEmpty()
+      }.filter { it }.first().let {
+        _hasLoaded.value = true
+      }
+    }
+
     // Reactive Synchronization:
     // Observe media library structural changes (file operations), debouncing triggers
     // to prevent redundant reload storms.
@@ -99,25 +116,46 @@ abstract class BaseBrowserViewModel<T>(
         }
     }
 
-    // Folder NEW/unwatched badges are derived from playback state. Observe the
-    // state transitions that affect those badges and reload when a video moves
-    // from the NEW sentinel (-1) to an opened state, or when its watched state
-    // changes. The previous projection kept only the media title and watched
-    // flag, so a timeRemaining-only transition was ignored by distinctUntilChanged.
-    viewModelScope.launch {
-      playbackStateRepository
-        .observeAllPlaybackStates()
-        .map { states ->
-          states
-            .asSequence()
-            .map { state ->
-              state.mediaTitle to (state.timeRemaining != -1 || state.hasBeenWatched)
-            }
-            .toSet()
+    // Observe playback state updates (when a video is watched or marked as watched/unwatched)
+    // Clear the core media scanner cache and reload folder/video states
+    viewModelScope.launch(Dispatchers.Main) {
+      playbackStateRepository.observeAllPlaybackStates()
+        .drop(1)
+        .debounce(250L)
+        .collectLatest {
+          Log.d("BaseBrowserViewModel", "Refreshing browser data from playback state update")
+          MediaFileRepository.clearCache()
+          loadData()
         }
-        .distinctUntilChanged()
+    }
+
+    // Observe .nomedia folder visibility changes
+    viewModelScope.launch(Dispatchers.Main) {
+      browserPreferences.includeNoMediaContent.changes()
+        .drop(1)
+        .collectLatest { includeNoMedia ->
+          Log.d("BaseBrowserViewModel", "includeNoMediaContent changed to $includeNoMedia")
+          MediaFileRepository.clearCache()
+          if (includeNoMedia) {
+            val hybridIndex = org.koin.core.context.GlobalContext.get().get<xyz.mpv.rex.database.repository.HybridMediaIndexRepository>()
+            val count = withContext(Dispatchers.IO) { hybridIndex.getNoMediaCount() }
+            if (count == 0) {
+              withContext(Dispatchers.IO) {
+                runCatching {
+                  hybridIndex.ensureFresh(force = true, userInitiated = false)
+                }
+              }
+            }
+          }
+          loadData()
+        }
+    }
+
+    viewModelScope.launch(Dispatchers.Main) {
+      browserPreferences.showAudioFiles.changes()
         .drop(1)
         .collectLatest {
+          Log.d("BaseBrowserViewModel", "showAudioFiles changed to $it")
           MediaFileRepository.clearCache()
           loadData()
         }
@@ -136,13 +174,10 @@ abstract class BaseBrowserViewModel<T>(
       if (!silent) {
         _isLoading.value = true
       }
-
+      
       // Clear core media scanner cache
       MediaFileRepository.clearCache()
-
-      // Delay to allow filesystem/MediaStore sync if needed
-      delay(if (silent) 100 else 500)
-
+      
       loadData()
     }
   }
@@ -159,6 +194,7 @@ abstract class BaseBrowserViewModel<T>(
     // Invalidate cache for deleted videos
     val paths = videos.map { it.path }
     metadataCache.invalidateVideos(paths)
+    MediaFileRepository.clearCache()
 
     return result
   }
@@ -174,9 +210,10 @@ abstract class BaseBrowserViewModel<T>(
     val oldPath = video.path
     val result = StorageOps.renameVideo(getApplication(), video, newDisplayName)
 
-    // Invalidate cache for old path
+    // Invalidate metadata/cache state tied to the pre-rename location.
     result.onSuccess {
       metadataCache.invalidateVideo(oldPath)
+      MediaFileRepository.clearCache()
     }
 
     return result

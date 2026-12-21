@@ -2,8 +2,7 @@ package xyz.mpv.rex.ui.player.controls.components.sheets
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -28,6 +25,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
@@ -36,31 +35,31 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.collectAsState as collectStateFlowAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,30 +71,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import xyz.mpv.rex.R
-import xyz.mpv.rex.domain.anime4k.Anime4KManager
 import xyz.mpv.rex.preferences.AdvancedPreferences
-import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.DecoderPreferences
+import xyz.mpv.rex.domain.anime4k.Anime4KManager
+import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.ControlStyle
+import xyz.mpv.rex.preferences.LocalControlStyle
+import xyz.mpv.rex.preferences.surfaceColors
 import xyz.mpv.rex.preferences.GesturePreferences
 import xyz.mpv.rex.preferences.PlayerButton
+import xyz.mpv.rex.preferences.PlayerLayoutShare
 import xyz.mpv.rex.preferences.PlayerPreferences
-import xyz.mpv.rex.preferences.getPlayerButtonLabel
+import xyz.mpv.rex.ui.player.ResumePlaybackMode
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.presentation.components.PlayerSheet
 import xyz.mpv.rex.ui.preferences.components.SwitchPreference
-import xyz.mpv.rex.ui.player.Panels
 import xyz.mpv.rex.ui.player.PlayerActivity
 import xyz.mpv.rex.ui.player.PlayerViewModel
 import xyz.mpv.rex.ui.player.Sheets
 import xyz.mpv.rex.ui.player.controls.RenderPlayerButton
 import xyz.mpv.rex.ui.theme.spacing
 import xyz.mpv.rex.ui.player.PlayerOrientation
+import xyz.mpv.rex.ui.player.PlaybackControlsPosition
 import `is`.xyz.mpv.*
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
@@ -109,35 +108,42 @@ fun MoreSheet(
   remainingTime: Int,
   onStartTimer: (Int) -> Unit,
   onDismissRequest: () -> Unit,
-  onEnterFiltersPanel: () -> Unit,
   onAnime4KChanged: () -> Unit = {},
   viewModel: PlayerViewModel,
   onShowSheet: (Sheets) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val lastTab by viewModel.lastMoreSheetTab.collectAsState()
-  val pagerState = rememberPagerState(initialPage = lastTab.coerceIn(0, 4)) { 5 }
+  // Order is the display order. Stats sits last on purpose: it is a read-only overlay picker, not a
+  // configuration tab, so it does not belong among the ones you tune. Keeping this as a single list
+  // means the pager page, the label and the persisted index are all derived from one place.
+  val tabs = listOf(
+    stringResource(R.string.player_sheets_tab_controls),
+    stringResource(R.string.player_sheets_tab_aesthetics),
+    stringResource(R.string.player_sheets_tab_gestures),
+    stringResource(R.string.player_sheets_tab_interaction),
+    stringResource(R.string.player_sheets_tab_stats),
+  )
+
+  val initialTab = remember { viewModel.lastMoreSheetTab.get().coerceIn(0, tabs.lastIndex) }
+  val pagerState = rememberPagerState(initialPage = initialTab) { tabs.size }
   val scope = rememberCoroutineScope()
 
   // Persist tab change
   LaunchedEffect(pagerState) {
     snapshotFlow { pagerState.currentPage }.collect {
-      viewModel.lastMoreSheetTab.value = it
+      if (viewModel.lastMoreSheetTab.get() != it) {
+        viewModel.lastMoreSheetTab.set(it)
+      }
     }
   }
-
-  val tabs = listOf(
-    stringResource(R.string.player_sheets_tab_controls),
-    stringResource(R.string.player_sheets_tab_aesthetics),
-    stringResource(R.string.player_sheets_tab_gestures),
-    stringResource(R.string.player_sheets_tab_settings),
-    stringResource(R.string.player_sheets_tab_interaction),
-  )
 
   PlayerSheet(
     onDismissRequest,
     modifier,
+    headerTitle = stringResource(R.string.player_sheets_more_title),
   ) {
+    // Chips inherit the live LocalControlStyle from the player (PlayerControls.kt, around line 418),
+    // so edit-layout radius/opacity/glass apply to the More sheet too.
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -200,19 +206,18 @@ fun MoreSheet(
           0 -> ControlsTab(
             viewModel = viewModel,
             onDismissRequest = onDismissRequest,
-            onShowSheet = onShowSheet
+            onShowSheet = onShowSheet,
+            onAnime4KChanged = onAnime4KChanged,
           )
           1 -> AestheticsTab()
           2 -> GesturesTab()
-          3 -> SettingsTab(
+          3 -> InteractionTab()
+          4 -> SettingsTab(
             remainingTime = remainingTime,
             onStartTimer = onStartTimer,
-            onEnterFiltersPanel = onEnterFiltersPanel,
-            onAnime4KChanged = onAnime4KChanged,
             onDismissRequest = onDismissRequest,
             onShowSheet = onShowSheet,
           )
-          4 -> InteractionTab()
         }
       }
 
@@ -226,24 +231,11 @@ fun MoreSheet(
 fun SettingsTab(
   remainingTime: Int,
   onStartTimer: (Int) -> Unit,
-  onEnterFiltersPanel: () -> Unit,
-  onAnime4KChanged: () -> Unit,
   onDismissRequest: () -> Unit,
   onShowSheet: (Sheets) -> Unit,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
-  val decoderPreferences = koinInject<DecoderPreferences>()
-  val anime4kManager = koinInject<Anime4KManager>()
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
-
-  val enableAnime4K by decoderPreferences.enableAnime4K.collectAsState()
-  val anime4kMode by decoderPreferences.anime4kMode.collectAsState()
-  val anime4kQuality by decoderPreferences.anime4kQuality.collectAsState()
-  val gpuNext by decoderPreferences.gpuNext.collectAsState()
-  val useVulkan by decoderPreferences.useVulkan.collectAsState()
-
-  val scope = rememberCoroutineScope()
-  val activity = LocalContext.current as PlayerActivity
 
   Column(
     modifier =
@@ -253,51 +245,6 @@ fun SettingsTab(
         .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(id = R.string.player_sheets_more_title),
-          style = MaterialTheme.typography.titleLarge,
-        )
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TextButton(onClick = { onShowSheet(Sheets.SleepTimer) }) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(imageVector = Icons.Outlined.Timer, contentDescription = null)
-              Text(
-                text =
-                  if (remainingTime == 0) {
-                    stringResource(R.string.timer_title)
-                  } else {
-                    stringResource(
-                      R.string.timer_remaining,
-                      DateUtils.formatElapsedTime(remainingTime.toLong()),
-                    )
-                  },
-              )
-            }
-          }
-          TextButton(onClick = onEnterFiltersPanel) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(imageVector = Icons.Default.Tune, contentDescription = null)
-              Text(text = stringResource(id = R.string.player_sheets_filters_title))
-            }
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraSmall))
-
       Text(
         text = stringResource(R.string.player_sheets_stats_page_title),
         style = MaterialTheme.typography.titleMedium,
@@ -332,115 +279,6 @@ fun SettingsTab(
           )
         }
       }
-
-      // Shaders Controls
-      if (enableAnime4K && (!gpuNext || useVulkan)) {
-        // Auto-detect resolution to disable for 4K+
-        val width = MPVLib.getPropertyInt("video-params/w") ?: 0
-        val height = MPVLib.getPropertyInt("video-params/h") ?: 0
-        val isHighRes = width >= 3840 || height >= 2160
-
-        // Presets (Mode) - Now on Top
-        Text(
-            text = stringResource(R.string.anime4k_mode_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        if (isHighRes) {
-            Text(
-                text = stringResource(R.string.anime4k_not_available_high_res),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-        }
-
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-        ) {
-          items(Anime4KManager.Mode.entries) { mode ->
-            FilterChip(
-              label = { Text(stringResource(mode.titleRes)) },
-              selected = anime4kMode == mode.name,
-              enabled = !isHighRes,
-              leadingIcon = null,
-              onClick = {
-                decoderPreferences.anime4kMode.set(mode.name)
-
-                // Apply shaders immediately (runtime change)
-                scope.launch(Dispatchers.IO) {
-                  runCatching {
-                    val qualityStr = decoderPreferences.anime4kQuality.get()
-                    val quality = try {
-                      Anime4KManager.Quality.valueOf(qualityStr)
-                    } catch (e: IllegalArgumentException) {
-                      Anime4KManager.Quality.BALANCED
-                    }
-                    val currentMode = try {
-                        Anime4KManager.Mode.valueOf(mode.name)
-                    } catch (e: IllegalArgumentException) {
-                        Anime4KManager.Mode.OFF
-                    }
-
-                    val shaderChain = anime4kManager.getShaderChain(currentMode, quality)
-
-                    // Use setPropertyString for runtime changes
-                    MPVLib.setPropertyString("glsl-shaders", if (shaderChain.isNotEmpty()) shaderChain else "")
-                    // Restart ambient mode if it was ON (Anime4K reset wiped it)
-                    onAnime4KChanged()
-                  }
-                }
-              }
-            )
-          }
-        }
-
-        Text(
-            text = stringResource(R.string.anime4k_quality_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-        ) {
-          items(Anime4KManager.Quality.entries) { quality ->
-             FilterChip(
-              label = { Text(stringResource(quality.titleRes)) },
-              selected = anime4kQuality == quality.name,
-              enabled = anime4kMode != "OFF" && !isHighRes,
-              leadingIcon = null,
-              onClick = {
-                decoderPreferences.anime4kQuality.set(quality.name)
-
-                // Apply shaders immediately (runtime change)
-                scope.launch(Dispatchers.IO) {
-                  runCatching {
-                    val modeStr = decoderPreferences.anime4kMode.get()
-                    val modeEnum = try {
-                      Anime4KManager.Mode.valueOf(modeStr)
-                    } catch (e: IllegalArgumentException) {
-                      Anime4KManager.Mode.OFF
-                    }
-                    val currentQuality = try {
-                        Anime4KManager.Quality.valueOf(quality.name)
-                    } catch (e: IllegalArgumentException) {
-                        Anime4KManager.Quality.BALANCED
-                    }
-
-                    val shaderChain = anime4kManager.getShaderChain(modeEnum, currentQuality)
-
-                    // Use setPropertyString for runtime changes
-                    MPVLib.setPropertyString("glsl-shaders", if (shaderChain.isNotEmpty()) shaderChain else "")
-                    // Restart ambient mode if it was ON (Anime4K reset wiped it)
-                    onAnime4KChanged()
-                  }
-                }
-              }
-            )
-          }
-        }
-      }
   }
 }
 
@@ -449,6 +287,7 @@ fun ControlsTab(
   viewModel: PlayerViewModel,
   onDismissRequest: () -> Unit,
   onShowSheet: (Sheets) -> Unit,
+  onAnime4KChanged: () -> Unit = {},
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val playerPreferences = koinInject<PlayerPreferences>()
@@ -458,6 +297,8 @@ fun ControlsTab(
   val bottomLeftControlsPref by appearancePreferences.bottomLeftControls.collectAsState()
   val portraitBottomControlsPref by appearancePreferences.portraitBottomControls.collectAsState()
   val moreSheetControlsPref by appearancePreferences.moreSheetControls.collectAsState()
+  val moreSheetControlsHiddenPref by appearancePreferences.moreSheetControlsHidden.collectAsState()
+  val moreSheetExplicitOnly = appearancePreferences.moreSheetControls.isSet()
 
   val bottomControlsBelowSeekbar by playerPreferences.bottomControlsBelowSeekbar.collectAsState()
   val showControlsOnPlay by playerPreferences.showControlsOnPlay.collectAsState()
@@ -468,35 +309,61 @@ fun ControlsTab(
   // Data needed for visibility checks
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
   val playlist by viewModel.playlistManager.playlist.collectAsState(emptyList())
+  val availableVideoQualities by viewModel.availableVideoQualities.collectAsState()
   val hasPlaylistSupport = playlist.size > 1
+  val hasMultipleQualities = availableVideoQualities.size > 1
 
-  // 1. Determine what's on screen (to hide from sheet)
+  // 1. Determine what's on screen (to hide from sheet). Reads the layout tree directly, so groups
+  // placed through the in-player editor are honoured even before the CSV mirrors are refreshed.
+  val playerLayoutJson by appearancePreferences.playerLayoutJson.collectAsState()
   val visibleOnScreen = remember(
       isPortrait,
+      playerLayoutJson,
       topRightControlsPref,
       bottomRightControlsPref,
       bottomLeftControlsPref,
       portraitBottomControlsPref,
       chapters,
-      hasPlaylistSupport
+      hasPlaylistSupport,
+      hasMultipleQualities,
   ) {
+      val layout = appearancePreferences.playerLayout()
       val visible = mutableSetOf<PlayerButton>()
       if (isPortrait) {
-          val allPortrait = appearancePreferences.parseButtons(portraitBottomControlsPref, mutableSetOf())
+          val allPortrait = mutableSetOf<PlayerButton>()
+          allPortrait.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.PORTRAIT_TOP_LEFT].allButtons())
+          allPortrait.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.PORTRAIT_TOP_RIGHT].allButtons())
+          allPortrait.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.PORTRAIT_CENTER].allButtons())
+          allPortrait.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.PORTRAIT_BOTTOM].allButtons())
           val visibleInRow = allPortrait.filter { button ->
               when (button) {
-                  PlayerButton.BOOKMARKS_CHAPTERS -> chapters.isNotEmpty()
-                  PlayerButton.SHUFFLE -> hasPlaylistSupport
+                  PlayerButton.BOOKMARKS_CHAPTERS -> true
+                  PlayerButton.SHUFFLE, PlayerButton.PLAYLIST -> hasPlaylistSupport
                   PlayerButton.CURRENT_CHAPTER -> false
+                  PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
                   PlayerButton.NONE -> false
                   else -> true
               }
           }
           visible.addAll(visibleInRow)
       } else {
-          visible.addAll(appearancePreferences.parseButtons(topRightControlsPref, mutableSetOf()))
-          visible.addAll(appearancePreferences.parseButtons(bottomRightControlsPref, mutableSetOf()))
-          visible.addAll(appearancePreferences.parseButtons(bottomLeftControlsPref, mutableSetOf()))
+          val allLandscape = mutableSetOf<PlayerButton>()
+          allLandscape.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.TOP_LEFT].allButtons())
+          allLandscape.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.TOP_RIGHT].allButtons())
+          allLandscape.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.CENTER].allButtons())
+          allLandscape.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.BOTTOM_RIGHT].allButtons())
+          allLandscape.addAll(layout[xyz.mpv.rex.preferences.LayoutRegion.BOTTOM_LEFT].allButtons())
+          val visibleInLandscape = allLandscape.filter { button ->
+              when (button) {
+                  PlayerButton.BOOKMARKS_CHAPTERS -> true
+                  PlayerButton.SHUFFLE, PlayerButton.PLAYLIST -> hasPlaylistSupport
+                  PlayerButton.CURRENT_CHAPTER -> true
+                  PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
+                  PlayerButton.NONE -> false
+                  else -> true
+              }
+          }
+          visible.addAll(visibleInLandscape)
       }
       // Always exclude these from the dynamic sheet calculations as they are static or special
       visible.add(PlayerButton.BACK_ARROW)
@@ -506,34 +373,46 @@ fun ControlsTab(
   }
 
   // 2. Calculate the dynamic list of buttons for the sheet
-  val buttons = remember(moreSheetControlsPref, visibleOnScreen, chapters, hasPlaylistSupport) {
+  val buttons = remember(moreSheetControlsPref, moreSheetControlsHiddenPref, moreSheetExplicitOnly, visibleOnScreen, chapters, hasPlaylistSupport, hasMultipleQualities) {
       // Start with buttons the user explicitly wants in the More Sheet (respect order)
       val userOrderedMoreButtons = appearancePreferences.parseButtons(moreSheetControlsPref, mutableSetOf())
 
-      // Calculate "Orphaned" buttons: items in ALL buttons that are NOT on screen AND NOT in the More Sheet pref
+      // Buttons removed in Settings stay removed: without this they would come back as orphans below.
+      val hiddenButtons = appearancePreferences.parseButtons(moreSheetControlsHiddenPref, mutableSetOf()).toSet()
+
+      // Calculate "Orphaned" buttons: items in ALL buttons that are NOT on screen AND NOT in the More Sheet pref.
+      // Only while the list is untouched: once the user curates it in Settings the explicit list is
+      // authoritative (editor top section == sheet contents), so removed buttons cannot resurrect.
       val allAvailable = xyz.mpv.rex.preferences.allPlayerButtons
-      val orphanedButtons = allAvailable.filter { it !in visibleOnScreen && it !in userOrderedMoreButtons }
+      val orphanedButtons =
+        if (moreSheetExplicitOnly) {
+          emptyList()
+        } else {
+          allAvailable.filter { it !in visibleOnScreen && it !in userOrderedMoreButtons && it !in hiddenButtons }
+        }
 
       // Combine them: User Order first, then the rest
       (userOrderedMoreButtons + orphanedButtons).filter { button ->
-          // Don't show if already visible on screen
-          if (visibleOnScreen.contains(button)) return@filter false
+          // Don't show if already visible on screen or explicitly hidden in Settings
+          if (visibleOnScreen.contains(button) || hiddenButtons.contains(button)) return@filter false
 
           // Functional filters (don't show buttons that can't work)
           when (button) {
-              PlayerButton.SHUFFLE -> hasPlaylistSupport
-              PlayerButton.BOOKMARKS_CHAPTERS -> chapters.isNotEmpty()
-              PlayerButton.CURRENT_CHAPTER -> chapters.isNotEmpty()
+              PlayerButton.SHUFFLE, PlayerButton.PLAYLIST -> hasPlaylistSupport
+              PlayerButton.BOOKMARKS_CHAPTERS -> true
+              PlayerButton.CURRENT_CHAPTER -> true
               PlayerButton.AB_LOOP -> true // Always show in more sheet if missing from UI
+              PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
               else -> true
           }
       }
   }
 
   val currentChapter by MPVLib.propInt["chapter"].collectAsState(0)
-  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState(1f)
+  val playbackSpeed by viewModel.baseSpeed.collectAsState()
+  val isSkippingSilence by viewModel.isSkippingSilence.collectAsState()
   val isSpeedNonOne by remember(playbackSpeed) {
-    derivedStateOf { abs((playbackSpeed ?: 1f) - 1f) > 0.001f }
+    derivedStateOf { abs(playbackSpeed - 1f) > 0.001f }
   }
   val currentZoom by viewModel.videoZoom.collectAsState()
   val aspect by viewModel.videoAspect.collectAsState()
@@ -564,12 +443,6 @@ fun ControlsTab(
           .padding(horizontal = MaterialTheme.spacing.medium)
           .verticalScroll(rememberScrollState())
   ) {
-      Text(
-          text = stringResource(R.string.player_sheets_extended_controls_title),
-          style = MaterialTheme.typography.titleLarge,
-          modifier = Modifier.padding(bottom = MaterialTheme.spacing.medium)
-      )
-
       FlowRow(
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
           verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
@@ -587,7 +460,7 @@ fun ControlsTab(
                   mediaTitle = mediaTitle,
                   hideBackground = false, // Force background for better visibility on sheet surface
                   decoder = decoder,
-                  playbackSpeed = playbackSpeed ?: 1f,
+                  playbackSpeed = playbackSpeed,
                   onBackPress = { activity.onBackPressedDispatcher.onBackPressed() },
                   onOpenSheet = {
                       onDismissRequest()
@@ -600,7 +473,8 @@ fun ControlsTab(
                   viewModel = viewModel,
                   activity = activity,
                   buttonSize = 40.dp,
-                  isMoreSheet = true
+                  isMoreSheet = true,
+                  isSkippingSilence = isSkippingSilence,
               )
           }
       }
@@ -622,11 +496,236 @@ fun ControlsTab(
         checked = showControlsOnPlay,
         onCheckedChange = { playerPreferences.showControlsOnPlay.set(it) }
       )
+
+      Spacer(modifier = Modifier.height(MaterialTheme.spacing.smaller))
+
+      PlayerTimeToDisappearPreferenceItem()
+
+      Spacer(modifier = Modifier.height(MaterialTheme.spacing.smaller))
+
+      PlaybackControlsPositionPreferenceItem()
+
+      Anime4KControls(onAnime4KChanged = onAnime4KChanged)
+
+      Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+
+      LayoutProfileRow(onDismissRequest = onDismissRequest)
+
+      Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+
+      LayoutShareRow()
+
+      FilledTonalButton(
+        onClick = {
+          onDismissRequest()
+          viewModel.enterLayoutEditor()
+        },
+        modifier = Modifier.fillMaxWidth().padding(top = MaterialTheme.spacing.smaller),
+      ) {
+        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(MaterialTheme.spacing.smaller))
+        Text(stringResource(R.string.player_layout_editor_open))
+      }
+
   }
 }
 
+/**
+ * Profile picker above Copy/Edit layout: switching applies the stored snapshot exactly like pasting
+ * a layout (see [AppearancePreferences.switchPlayerLayoutProfile]), then closes so the new layout is
+ * visible. Editing a profile is just switching to it and using Edit layout below.
+ */
+@Composable
+private fun LayoutProfileRow(onDismissRequest: () -> Unit) {
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val activeProfile by appearancePreferences.activePlayerLayoutProfile.collectAsState()
+  val active = activeProfile.coerceIn(1, AppearancePreferences.PLAYER_LAYOUT_PROFILE_COUNT)
+
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Text(
+      text = stringResource(R.string.player_layout_profile_title),
+      style = MaterialTheme.typography.titleMedium,
+      color = MaterialTheme.colorScheme.primary,
+    )
+    Spacer(modifier = Modifier.height(MaterialTheme.spacing.smaller))
+    Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller)) {
+      (1..AppearancePreferences.PLAYER_LAYOUT_PROFILE_COUNT).forEach { profile ->
+        FilterChip(
+          label = { Text(stringResource(R.string.player_layout_profile_chip, profile)) },
+          selected = active == profile,
+          onClick = {
+            if (profile != active && appearancePreferences.switchPlayerLayoutProfile(profile)) {
+              onDismissRequest()
+            }
+          },
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Copies the player layout to the clipboard so it can be handed to someone else.
+ *
+ * The paste side lives in the layout editor, not here: you copy a config, leave, and paste it into
+ * your editor when you want it. This is deliberately one button — sharing is a copy, not a dialog.
+ */
+@Composable
+private fun LayoutShareRow() {
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val context = LocalContext.current
+
+  // One tap, no dialog: the share always carries the style, and the person pasting decides whether
+  // to take it when they choose orientation. Nothing to ask here.
+  FilledTonalButton(
+    onClick = {
+      val text = appearancePreferences.exportPlayerLayoutShare()
+      val clipboard =
+        context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+      clipboard.setPrimaryClip(android.content.ClipData.newPlainText(PlayerLayoutShare.FormatTag, text))
+      Toast.makeText(context, R.string.player_layout_share_copied, Toast.LENGTH_SHORT).show()
+    },
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Text(stringResource(R.string.player_layout_share_copy))
+  }
+}
+
+/**
+ * Anime4K mode and quality chips.
+ *
+ * Only rendered while Anime4K is on (see the guard inside), which is what keeps this a tuning
+ * control rather than a second entry point: turning the feature on happens in Decoder → Advanced
+ * rendering.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Anime4KControls(onAnime4KChanged: () -> Unit) {
+  val decoderPreferences = koinInject<DecoderPreferences>()
+  val anime4kManager = koinInject<Anime4KManager>()
+  val enableAnime4K by decoderPreferences.enableAnime4K.collectAsState()
+  val anime4kMode by decoderPreferences.anime4kMode.collectAsState()
+  val anime4kQuality by decoderPreferences.anime4kQuality.collectAsState()
+  val gpuNext by decoderPreferences.gpuNext.collectAsState()
+  val useVulkan by decoderPreferences.useVulkan.collectAsState()
+  val scope = rememberCoroutineScope()
+
+  // Live Anime4K tuning. Appears only while Anime4K is enabled in Decoder → Advanced rendering,
+  // so the entry point stays deliberate while someone who opted in can try presets without
+  // leaving the video. Shader changes are pushed with setPropertyString, so they apply at once.
+  if (enableAnime4K && (!gpuNext || useVulkan)) {
+    // Auto-detect resolution to disable for 4K+
+    val width = MPVLib.getPropertyInt("video-params/w") ?: 0
+    val height = MPVLib.getPropertyInt("video-params/h") ?: 0
+    val isHighRes = width >= 3840 || height >= 2160
+
+    // Presets (Mode) - Now on Top
+    Text(
+        text = stringResource(R.string.anime4k_mode_title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary
+    )
+
+    if (isHighRes) {
+        Text(
+            text = stringResource(R.string.anime4k_not_available_high_res),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+    }
+
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+    ) {
+      items(Anime4KManager.Mode.entries) { mode ->
+        FilterChip(
+          label = { Text(stringResource(mode.titleRes)) },
+          selected = anime4kMode == mode.name,
+          enabled = !isHighRes,
+          leadingIcon = null,
+          onClick = {
+            decoderPreferences.anime4kMode.set(mode.name)
+
+            // Apply shaders immediately (runtime change)
+            scope.launch(Dispatchers.IO) {
+              runCatching {
+                val qualityStr = decoderPreferences.anime4kQuality.get()
+                val quality = try {
+                  Anime4KManager.Quality.valueOf(qualityStr)
+                } catch (e: IllegalArgumentException) {
+                  Anime4KManager.Quality.BALANCED
+                }
+                val currentMode = try {
+                    Anime4KManager.Mode.valueOf(mode.name)
+                } catch (e: IllegalArgumentException) {
+                    Anime4KManager.Mode.OFF
+                }
+
+                val shaderChain = anime4kManager.getShaderChain(currentMode, quality)
+
+                // Use setPropertyString for runtime changes
+                MPVLib.setPropertyString("glsl-shaders", if (shaderChain.isNotEmpty()) shaderChain else "")
+                // Restart ambient mode if it was ON (Anime4K reset wiped it)
+                onAnime4KChanged()
+              }
+            }
+          }
+        )
+      }
+    }
+
+    Text(
+        text = stringResource(R.string.anime4k_quality_title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary
+    )
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+    ) {
+      items(Anime4KManager.Quality.entries) { quality ->
+         FilterChip(
+          label = { Text(stringResource(quality.titleRes)) },
+          selected = anime4kQuality == quality.name,
+          enabled = anime4kMode != "OFF" && !isHighRes,
+          leadingIcon = null,
+          onClick = {
+            decoderPreferences.anime4kQuality.set(quality.name)
+
+            // Apply shaders immediately (runtime change)
+            scope.launch(Dispatchers.IO) {
+              runCatching {
+                val modeStr = decoderPreferences.anime4kMode.get()
+                val modeEnum = try {
+                  Anime4KManager.Mode.valueOf(modeStr)
+                } catch (e: IllegalArgumentException) {
+                  Anime4KManager.Mode.OFF
+                }
+                val currentQuality = try {
+                    Anime4KManager.Quality.valueOf(quality.name)
+                } catch (e: IllegalArgumentException) {
+                    Anime4KManager.Quality.BALANCED
+                }
+
+                val shaderChain = anime4kManager.getShaderChain(modeEnum, currentQuality)
+
+                // Use setPropertyString for runtime changes
+                MPVLib.setPropertyString("glsl-shaders", if (shaderChain.isNotEmpty()) shaderChain else "")
+                // Restart ambient mode if it was ON (Anime4K reset wiped it)
+                onAnime4KChanged()
+              }
+            }
+          }
+        )
+      }
+    }
+  }
+}
+
+
 @Composable
 fun AestheticsTab() {
+  val context = LocalContext.current
   val appearancePreferences = koinInject<AppearancePreferences>()
   val playerPreferences = koinInject<PlayerPreferences>()
 
@@ -645,12 +744,6 @@ fun AestheticsTab() {
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
-    Text(
-      text = stringResource(R.string.player_sheets_tab_aesthetics),
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
-    )
-
     InteractionSwitch(
       label = stringResource(R.string.pref_appearance_hide_player_buttons_background_title),
       description = stringResource(R.string.pref_appearance_hide_player_buttons_background_summary),
@@ -697,8 +790,16 @@ fun AestheticsTab() {
     InteractionSwitch(
       label = stringResource(R.string.pref_appearance_player_always_dark_mode_title),
       description = stringResource(R.string.pref_appearance_player_always_dark_mode_summary),
-      checked = playerAlwaysDarkMode,
-      onCheckedChange = { appearancePreferences.playerAlwaysDarkMode.set(it) }
+      checked = if (enableGlass) true else playerAlwaysDarkMode,
+      onCheckedChange = { appearancePreferences.playerAlwaysDarkMode.set(it) },
+      enabled = !enableGlass,
+      onDisabledClick = {
+        Toast.makeText(
+          context,
+          context.getString(R.string.pref_appearance_player_always_dark_mode_disabled_toast),
+          Toast.LENGTH_SHORT
+        ).show()
+      }
     )
   }
 }
@@ -718,6 +819,7 @@ fun GesturesTab() {
   val reverseDoubleTap by gesturePreferences.reverseDoubleTap.collectAsState()
   val swipeToSubtitleSeek by playerPreferences.swipeToSubtitleSeek.collectAsState()
   val moveSubtitleByDragging by playerPreferences.moveSubtitleByDragging.collectAsState()
+  val pinchToResizeSubtitle by playerPreferences.pinchToResizeSubtitle.collectAsState()
   val panAndZoomEnabled by playerPreferences.panAndZoomEnabled.collectAsState()
 
   Column(
@@ -727,12 +829,6 @@ fun GesturesTab() {
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
-    Text(
-      text = stringResource(R.string.player_sheets_tab_gestures),
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
-    )
-
     // Player Orientation Preference Item
     OrientationPreferenceItem()
 
@@ -807,6 +903,13 @@ fun GesturesTab() {
     )
 
     InteractionSwitch(
+      label = stringResource(R.string.pref_player_gestures_pinch_to_resize_subtitle_title),
+      description = stringResource(R.string.pref_player_gestures_pinch_to_resize_subtitle_summary),
+      checked = pinchToResizeSubtitle,
+      onCheckedChange = { playerPreferences.pinchToResizeSubtitle.set(it) }
+    )
+
+    InteractionSwitch(
       label = stringResource(R.string.pref_player_gestures_pan_and_zoom),
       description = stringResource(R.string.pref_player_gestures_pan_and_zoom_summary),
       checked = panAndZoomEnabled,
@@ -820,7 +923,6 @@ fun InteractionTab() {
   val playerPreferences = koinInject<PlayerPreferences>()
 
   val playlistMode by playerPreferences.playlistMode.collectAsState()
-  val autoplayNextVideo by playerPreferences.autoplayNextVideo.collectAsState()
   val showSeekBarWhenSeeking by playerPreferences.showSeekBarWhenSeeking.collectAsState()
   val showDoubleTapOvals by playerPreferences.showDoubleTapOvals.collectAsState()
   val showCircularDoubleTapSeek by playerPreferences.showCircularDoubleTapSeek.collectAsState()
@@ -828,7 +930,8 @@ fun InteractionTab() {
   val usePreciseSeeking by playerPreferences.usePreciseSeeking.collectAsState()
   val hideOsdText by playerPreferences.hideOsdText.collectAsState()
   val keepScreenOnWhenPaused by playerPreferences.keepScreenOnWhenPaused.collectAsState()
-  val savePositionOnQuit by playerPreferences.savePositionOnQuit.collectAsState()
+  val resumePlaybackMode by playerPreferences.resumePlaybackMode.collectAsState()
+  val autoResumeOnAsk by playerPreferences.autoResumeOnAsk.collectAsState()
   val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
 
   Column(
@@ -838,24 +941,11 @@ fun InteractionTab() {
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
-    Text(
-      text = stringResource(R.string.pref_player_interaction_header),
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
-    )
-
     InteractionSwitch(
       label = stringResource(R.string.pref_autoplay_title),
       description = stringResource(R.string.pref_autoplay_summary),
       checked = playlistMode,
       onCheckedChange = { playerPreferences.playlistMode.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_autoplay_next_video),
-      description = stringResource(if (autoplayNextVideo) R.string.pref_player_autoplay_next_video_summary_on else R.string.pref_player_autoplay_next_video_summary_off),
-      checked = autoplayNextVideo,
-      onCheckedChange = { playerPreferences.autoplayNextVideo.set(it) }
     )
 
     InteractionSwitch(
@@ -907,12 +997,22 @@ fun InteractionTab() {
       onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
     )
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_save_position_on_quit),
-      description = stringResource(R.string.pref_player_save_position_on_quit_summary),
-      checked = savePositionOnQuit,
-      onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
-    )
+    ResumePlaybackModePreferenceItem()
+
+    if (resumePlaybackMode == ResumePlaybackMode.Ask) {
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_auto_resume_on_ask_title),
+        description = stringResource(
+          if (autoResumeOnAsk) {
+            R.string.pref_player_auto_resume_on_ask_summary_on
+          } else {
+            R.string.pref_player_auto_resume_on_ask_summary_off
+          }
+        ),
+        checked = autoResumeOnAsk,
+        onCheckedChange = { playerPreferences.autoResumeOnAsk.set(it) }
+      )
+    }
 
     InteractionSwitch(
       label = stringResource(R.string.pref_auto_pip_title),
@@ -930,17 +1030,23 @@ private fun InteractionSwitch(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   enabled: Boolean = true,
+  onDisabledClick: (() -> Unit)? = null,
 ) {
   val alpha = if (enabled) 1.0f else 0.5f
+  val chipStyle = LocalControlStyle.current
+  val chipResolved = chipStyle.surfaceColors(forceBackground = true)
   Surface(
-    shape = MaterialTheme.shapes.medium,
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = chipStyle.shape,
+    color = chipResolved.surface,
+    contentColor = chipResolved.content,
+    border = chipResolved.border,
     modifier = Modifier.fillMaxWidth().alpha(alpha)
   ) {
     SwitchPreference(
       value = checked,
       onValueChange = onCheckedChange,
       enabled = enabled,
+      onDisabledClick = onDisabledClick,
       title = { Text(label, style = MaterialTheme.typography.bodyLarge) },
       summary = { 
         Text(
@@ -959,9 +1065,13 @@ private fun OrientationPreferenceItem() {
   val orientation by playerPreferences.orientation.collectAsState()
   var showDialog by remember { mutableStateOf(false) }
 
+  val chipStyle = LocalControlStyle.current
+  val chipResolved = chipStyle.surfaceColors(forceBackground = true)
   Surface(
-    shape = MaterialTheme.shapes.medium,
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = chipStyle.shape,
+    color = chipResolved.surface,
+    contentColor = chipResolved.content,
+    border = chipResolved.border,
     modifier = Modifier.fillMaxWidth()
   ) {
     ListItem(
@@ -1033,3 +1143,341 @@ private fun OrientationPreferenceItem() {
     )
   }
 }
+
+@Composable
+private fun ResumePlaybackModePreferenceItem() {
+  val playerPreferences = koinInject<PlayerPreferences>()
+  val resumePlaybackMode by playerPreferences.resumePlaybackMode.collectAsState()
+  var showDialog by remember { mutableStateOf(false) }
+
+  val chipStyle = LocalControlStyle.current
+  val chipResolved = chipStyle.surfaceColors(forceBackground = true)
+  Surface(
+    shape = chipStyle.shape,
+    color = chipResolved.surface,
+    contentColor = chipResolved.content,
+    border = chipResolved.border,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    ListItem(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { showDialog = true },
+      headlineContent = {
+        Text(
+          text = stringResource(R.string.pref_player_resume_playback_title),
+          style = MaterialTheme.typography.bodyLarge
+        )
+      },
+      supportingContent = {
+        Text(
+          text = stringResource(resumePlaybackMode.titleRes),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.outline
+        )
+      },
+      trailingContent = {
+        Icon(
+          imageVector = Icons.Default.History,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    )
+  }
+
+  if (showDialog) {
+    AlertDialog(
+      onDismissRequest = { showDialog = false },
+      title = { Text(stringResource(R.string.pref_player_resume_playback_title)) },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+        ) {
+          ResumePlaybackMode.entries.forEach { mode ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  playerPreferences.resumePlaybackMode.set(mode)
+                  showDialog = false
+                }
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              RadioButton(
+                selected = resumePlaybackMode == mode,
+                onClick = null
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = stringResource(mode.titleRes),
+                  style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                  text = stringResource(mode.summaryRes),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.outline
+                )
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showDialog = false }) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun PlayerTimeToDisappearPreferenceItem() {
+  val playerPreferences = koinInject<PlayerPreferences>()
+  val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
+  val predefinedTimeValues = listOf(0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000)
+  val isCustomTimeValue = !predefinedTimeValues.contains(playerTimeToDisappear)
+  val offLabel = stringResource(R.string.generic_off)
+  val customLabel = stringResource(R.string.generic_custom)
+  var showDialog by remember { mutableStateOf(false) }
+  var showCustomDialog by remember { mutableStateOf(false) }
+  var customTimeValue by remember { mutableStateOf("") }
+
+  val chipStyle = LocalControlStyle.current
+  val chipResolved = chipStyle.surfaceColors(forceBackground = true)
+  Surface(
+    shape = chipStyle.shape,
+    color = chipResolved.surface,
+    contentColor = chipResolved.content,
+    border = chipResolved.border,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    ListItem(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { showDialog = true },
+      headlineContent = {
+        Text(
+          text = stringResource(R.string.pref_player_display_hide_player_control_time),
+          style = MaterialTheme.typography.bodyLarge
+        )
+      },
+      supportingContent = {
+        Text(
+          text = when {
+            playerTimeToDisappear == 0 -> offLabel
+            isCustomTimeValue -> stringResource(
+              R.string.pref_player_display_custom_time_summary,
+              playerTimeToDisappear
+            )
+            else -> stringResource(
+              R.string.pref_player_display_time_ms_format,
+              playerTimeToDisappear
+            )
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.outline
+        )
+      },
+      trailingContent = {
+        Icon(
+          imageVector = Icons.Outlined.Timer,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    )
+  }
+
+  if (showDialog) {
+    AlertDialog(
+      onDismissRequest = { showDialog = false },
+      title = { Text(stringResource(R.string.pref_player_display_hide_player_control_time)) },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+        ) {
+          (predefinedTimeValues + listOf(-1)).forEach { value ->
+            val isSelected = if (value == -1) isCustomTimeValue else playerTimeToDisappear == value
+            val labelText = when (value) {
+              0 -> offLabel
+              -1 -> customLabel
+              else -> "$value ms"
+            }
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  if (value == -1) {
+                    customTimeValue = playerTimeToDisappear.toString()
+                    showDialog = false
+                    showCustomDialog = true
+                  } else {
+                    playerPreferences.playerTimeToDisappear.set(value)
+                    showDialog = false
+                  }
+                }
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              RadioButton(
+                selected = isSelected,
+                onClick = null
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = labelText,
+                style = MaterialTheme.typography.bodyLarge
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showDialog = false }) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+      }
+    )
+  }
+
+  if (showCustomDialog) {
+    AlertDialog(
+      onDismissRequest = { showCustomDialog = false },
+      title = { Text(text = stringResource(R.string.pref_player_display_hide_player_control_time)) },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+        ) {
+          Text(
+            text = stringResource(R.string.pref_player_display_custom_hide_time_dialog_message),
+            modifier = Modifier.padding(bottom = 8.dp)
+          )
+          OutlinedTextField(
+            value = customTimeValue,
+            onValueChange = { customTimeValue = it },
+            label = { Text(stringResource(id = R.string.milliseconds)) },
+            keyboardOptions = KeyboardOptions(
+              keyboardType = KeyboardType.Number
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val value = customTimeValue.toIntOrNull()
+            if (value != null && value in 0..1000000000) {
+              playerPreferences.playerTimeToDisappear.set(value)
+              showCustomDialog = false
+            }
+          }
+        ) {
+          Text(stringResource(R.string.generic_ok))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCustomDialog = false }) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun PlaybackControlsPositionPreferenceItem() {
+  val playerPreferences = koinInject<PlayerPreferences>()
+  val playbackControlsPosition by playerPreferences.playbackControlsPosition.collectAsState()
+  var showDialog by remember { mutableStateOf(false) }
+
+  val chipStyle = LocalControlStyle.current
+  val chipResolved = chipStyle.surfaceColors(forceBackground = true)
+  Surface(
+    shape = chipStyle.shape,
+    color = chipResolved.surface,
+    contentColor = chipResolved.content,
+    border = chipResolved.border,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    ListItem(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { showDialog = true },
+      headlineContent = {
+        Text(
+          text = stringResource(R.string.pref_playback_controls_position_title),
+          style = MaterialTheme.typography.bodyLarge
+        )
+      },
+      supportingContent = {
+        Text(
+          text = stringResource(playbackControlsPosition.titleRes),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.outline
+        )
+      },
+      trailingContent = {
+        Icon(
+          imageVector = Icons.Default.Tune,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    )
+  }
+
+  if (showDialog) {
+    AlertDialog(
+      onDismissRequest = { showDialog = false },
+      title = { Text(stringResource(R.string.pref_playback_controls_position_title)) },
+      text = {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+        ) {
+          PlaybackControlsPosition.entries.forEach { position ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  playerPreferences.playbackControlsPosition.set(position)
+                  showDialog = false
+                }
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              RadioButton(
+                selected = playbackControlsPosition == position,
+                onClick = null
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = stringResource(position.titleRes),
+                style = MaterialTheme.typography.bodyLarge
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showDialog = false }) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+      }
+    )
+  }
+}
+
