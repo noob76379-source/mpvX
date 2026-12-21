@@ -74,3 +74,10 @@ Base: mpvX master (unchanged)
 - Switched the dependency to upstream v6.0.0's `v0.1.0` library version, which is the known upstream release baseline. This avoids assuming that the newer v0.1.2 coordinate is available in the configured artifact repository.
 - Triggered a new branch build through the dependency commit. Keep this update provisional until Gradle resolves it and the build completes; if it still fails, inspect artifact publication/repository metadata before making another version change.
 - No source files, app ID, database schema, or user data handling were changed as part of this dependency-resolution fix.
+
+
+## HTTP playback header batch build fix (2026-12-21)
+- Added the missing `PlaybackHttpHeaders` import in `PlayerActivity.kt` after PR CI reported unresolved references during Kotlin compilation.
+- Fix commit: `c4eeee6492a663b66e1ef473ab946021457c09b4`.
+- GitHub Actions `assembleRelease` passed on this commit (run 50868545083). This verifies compilation/package assembly only; device playback/header behavior still needs testing.
+- Next feature candidates from upstream are playlist/database improvements and playback manager features. They are not being bulk-copied: Room schema changes and player speed/skip-silence managers require compatibility and lifecycle integration review. Yt-dlp/Jellyfin-related work remains excluded.
