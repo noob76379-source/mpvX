@@ -1251,51 +1251,25 @@ class PlayerActivity :
   }
 
   private fun setHttpHeadersFromExtras(extras: Bundle?) {
-    // Build header map starting with auto-detected referer
-    val headerMap = mutableMapOf<String, String>()
-
-    // Automatically extract and set referer domain from the URL
     val uri = extractUriFromIntent(intent)
-    if (uri != null && HttpUtils.isNetworkStream(uri)) {
-      HttpUtils.extractRefererDomain(uri)?.let { referer ->
-        headerMap["Referer"] = referer
-        Log.d(TAG, "Auto-detected Referer: $referer")
-      }
-    }
-
-    // Process headers from extras (these can override the auto-detected referer)
-    extras?.getStringArray("headers")?.let { headers ->
-      if (headers.size < 2) return@let
-
-      // Handle User-Agent if it's the first pair
-      if (headers[0]?.startsWith("User-Agent", ignoreCase = true) == true) {
-        headers[1]?.let { ua ->
-          safeSetPropertyString("user-agent", ua)
-        }
-      }
-
-      // Safe iteration in pairs to avoid null/unpaired crashes
-      headers.asSequence()
-        .chunked(2)
-        .filter { it.size == 2 && !it[0].isNullOrBlank() && !it[1].isNullOrBlank() }
-        .forEach { (key, value) ->
-          headerMap[key!!] = value!!
-        }
-    }
-
-    // Set all headers in MPV
-    if (headerMap.isNotEmpty()) {
-      val headersString = headerMap
-        .map { "${it.key}: ${it.value.replace(",", "\\,")}" }
-        .joinToString(",")
-
-      safeSetPropertyString("http-header-fields", headersString)
-      Log.d(TAG, "Set HTTP headers: $headersString")
+    val autoHeaders = if (uri != null && HttpUtils.isNetworkStream(uri)) {
+      HttpUtils.extractRefererDomain(uri)?.let { mapOf("Referer" to it) } ?: emptyMap()
     } else {
-      safeSetPropertyString("http-header-fields", "")
-      Log.d(TAG, "Cleared HTTP headers")
+      emptyMap()
     }
+    val intentHeaders = PlaybackHttpHeaders.fromFlatPairs(extras?.getStringArray("headers"))
+    val headers = PlaybackHttpHeaders.withFallbackHeaders(
+      PlaybackHttpHeaders.merge(autoHeaders, intentHeaders),
+      uri,
+    )
+
+    PlaybackHttpHeaders.userAgent(headers)?.let { userAgent ->
+      safeSetPropertyString("user-agent", userAgent)
+    }
+    safeSetPropertyString("http-header-fields", PlaybackHttpHeaders.toMpvHeaderFields(headers))
+    Log.d(TAG, "Applied HTTP playback headers (" + headers.size + " header(s)); values omitted from log")
   }
+
   /**
    * Sets HTTP headers for a specific URI (used for playlist items).
    * Automatically extracts and sets the Referer header based on the URI origin.
