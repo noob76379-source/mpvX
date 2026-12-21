@@ -40,28 +40,30 @@ Base: mpvX master (unchanged)
 - Not yet build-verified. Native library API/runtime compatibility and actual playback need CI/device testing before treating this as release-ready.
 
 ## Next steps
-- Compare mpvX master against upstream v6.0.0/current master to map divergence and custom features.
-- Audit the database and player lifecycle changes first.
+- Compare mpvX master against upstream v6.0.0/current master to map divergence.
+- Audit database and player lifecycle changes first.
 - Port non-addon independent changes, with explicit review of Ytdl-related touched files.
-- Build/test locally or via GitHub Actions; report blockers honestly.
-
+- Build/test via GitHub Actions; report blockers honestly.
 
 ## Playback-load integration review (2026-12-21)
 - Reviewed upstream `MPVView.playFileWithOptions(...)` and its `surfaceCreated()` pending-load flush against mpvX's `PlayerActivity.loadPlaylistItemInternal()`.
 - mpvX currently issues playlist loads as a direct `MPVLib.command("loadfile", playableUri)` from a background coroutine; it does not use upstream's per-file optioned-load path. Therefore the upstream pending-optioned-load mechanism cannot be wired in as a simple replacement without changing load-option semantics and lifecycle timing.
 - Kept the helper unconnected rather than force an unsafe integration. It is not a user-facing fix yet.
 - Upstream MPVView also contains independent changes to observed property registration, subtitle regional-font resolution, audio performance/filter handling, autoplay preferences, and teardown guards. These require their own preference/API/behavior checks and should be ported as separate batches, not by replacing mpvX's custom MPVView.
-- Next safe source-port target is a contained upstream player improvement with a matching mpvX call path; broad PlayerActivity/PlayerViewModel or Room migrations remain blocked pending a full diff and build/test pass.
-
+- Broad PlayerActivity/PlayerViewModel or Room migrations remain blocked pending a full diff and build/test pass.
 
 ## Regional CJK subtitle font fallback port (2026-12-21)
 - Ported upstream `SystemCjkFontResolver.kt` into mpvX and updated `MPVView.setupSubtitlesOptions()` to use its effective font resolution for both primary and secondary subtitles when the user's custom font preference is blank.
 - This is a contained font-rendering improvement; it does not alter the user's selected custom font or database/preferences schema.
 - Resolver source was copied from upstream master. Android API/build compatibility and real-device font rendering are not verified yet; validate on API 29+ and older supported devices, including non-CJK locale and Japanese/Korean/Chinese regional settings.
 
-
 ## Property observer registration improvement (2026-12-21)
 - Ported the upstream observer-registration pattern to mpvX `MPVView`: switched the property collection from a map to a list so the same property can be observed in two formats.
 - Added registrations for `time-pos` as both INT64 and DOUBLE, plus `seeking`, `core-idle`, `path`, and secondary subtitle scale/position properties used by the current upstream player.
 - This matters because the mpv-lib property cache is process-scoped; property reads can otherwise appear stale or stop notifying after native MPV teardown/recreation, and separate format caches require separate observer registrations.
 - Kept existing mpvX property observers and custom MPVView behavior. Build and lifecycle/device verification are still pending.
+
+## Pull-request CI improvement (2026-12-21)
+- Updated `.github/workflows/build.yml` so pull requests run `./gradlew assembleRelease` without needing the repository's private signing secrets.
+- Keystore decoding, APK signing/verification, and signed artifact uploads now run only on pushes to `master`.
+- This lets the upstream-sync draft PR provide an actual compile check instead of failing at the secret-dependent signing stage. The workflow itself has not yet been observed completing successfully on this branch.
