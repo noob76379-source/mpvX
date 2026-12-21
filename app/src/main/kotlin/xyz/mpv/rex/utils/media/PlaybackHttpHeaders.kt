@@ -2,19 +2,14 @@ package xyz.mpv.rex.utils.media
 
 import android.net.Uri
 
-/**
- * Parsing, serialization, and sanitization for MPV HTTP playback headers.
- * Header values are intentionally never logged by callers.
- */
+/** Parsing, serialization, and sanitization for MPV HTTP playback headers. */
 object PlaybackHttpHeaders {
-  private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+  private val headerNamePattern = Regex("^[A-Za-z0-9!#$%&'*+.^_|~-]+$")
 
   fun fromFlatPairs(values: Array<String>?): Map<String, String> {
     if (values == null) return emptyMap()
     val headers = linkedMapOf<String, String>()
-    values.asList().chunked(2).forEach { pair ->
-      if (pair.size == 2) put(headers, pair[0], pair[1])
-    }
+    values.asList().chunked(2).forEach { pair -> if (pair.size == 2) put(headers, pair[0], pair[1]) }
     return headers
   }
 
@@ -31,18 +26,18 @@ object PlaybackHttpHeaders {
 
   fun toMpvHeaderFields(headers: Map<String, String>): String =
     headers.entries.filterNot { it.key.equals("User-Agent", ignoreCase = true) }
-      .joinToString(",") { (name, value) -> "$name: ${escapeMpvListValue(value)}" }
+      .joinToString(",") { (name, value) -> name + ": " + escapeMpvListValue(value) }
 
   fun put(target: MutableMap<String, String>, rawName: String, rawValue: String) {
     val name = rawName.trim()
     val value = rawValue.trim()
-    if (!headerNamePattern.matches(name) || value.any { it == '\\r' || it == '\\n' || it == '\\u0000' }) return
+    if (!headerNamePattern.matches(name) || value.any { it == '\r' || it == '\n' || it == '\u0000' }) return
     target.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(target::remove)
     target[name] = value
   }
 
   fun escapeMpvListValue(value: String): String =
-    value.replace("\\\\", "\\\\\\\\").replace(",", "\\\\,")
+    value.replace("\\", "\\\\").replace(",", "\\,")
 
   fun parseMpvHeaderFields(value: String?): Map<String, String> {
     if (value.isNullOrBlank()) return emptyMap()
@@ -51,7 +46,7 @@ object PlaybackHttpHeaders {
     var i = 0
     while (i < value.length) {
       val c = value[i]
-      if (c == '\\\\' && i + 1 < value.length) {
+      if (c == '\\' && i + 1 < value.length) {
         current.append(value[i + 1])
         i += 2
         continue
@@ -89,7 +84,7 @@ object PlaybackHttpHeaders {
       if (host.contains("youtube.com") || host.contains("youtu.be")) {
         result["Referer"] = "https://www.youtube.com/"
       } else if (host.isNotBlank()) {
-        HttpUtils.extractRefererDomain(playableUri)?.let { result["Referer"] = "$it/" }
+        HttpUtils.extractRefererDomain(playableUri)?.let { result["Referer"] = it + "/" }
       }
     }
     return result
