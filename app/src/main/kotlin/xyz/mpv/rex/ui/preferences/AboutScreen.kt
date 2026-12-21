@@ -70,8 +70,6 @@ import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.preference.collectAsState
-import xyz.mpv.rex.ui.utils.TelegramIcon
-import xyz.mpv.rex.ui.utils.CommunityIcon
 import xyz.mpv.rex.MainActivity
 import xyz.mpv.rex.LocalUpdateViewModel
 import xyz.mpv.rex.utils.update.UpdateViewModel
@@ -300,65 +298,6 @@ object AboutScreen : Screen {
                   }
                 }
               }
-            }
-          }
-
-          Spacer(Modifier.height(8.dp))
-
-          PreferenceSectionHeader(title = stringResource(id = R.string.pref_about_telegram_title))
-          GroupedListColumn {
-            GroupedPreferenceCard(position = GroupPosition.FIRST, color = cardColor, tonalElevation = 0.dp) {
-              Preference(
-                title = { Text(text = stringResource(id = R.string.pref_about_telegram_channel)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_about_telegram_channel_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                icon = {
-                  Icon(
-                    imageVector = TelegramIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
-                },
-                onClick = {
-                  context.startActivity(
-                    Intent(
-                      Intent.ACTION_VIEW,
-                      context.getString(R.string.pref_about_telegram_url).toUri(),
-                    ),
-                  )
-                },
-              )
-            }
-
-            GroupedPreferenceCard(position = GroupPosition.LAST, color = cardColor, tonalElevation = 0.dp) {
-              Preference(
-                title = { Text(text = stringResource(id = R.string.pref_about_telegram_group)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_about_telegram_group_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                icon = {
-                  Icon(
-                    imageVector = TelegramIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
-                },
-                onClick = {
-                  context.startActivity(
-                    Intent(
-                      Intent.ACTION_VIEW,
-                      context.getString(R.string.pref_about_telegram_chat_url).toUri(),
-                    ),
-                  )
-                },
-              )
             }
           }
 
