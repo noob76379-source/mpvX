@@ -81,3 +81,9 @@ Base: mpvX master (unchanged)
 - Fix commit: `c4eeee6492a663b66e1ef473ab946021457c09b4`.
 - GitHub Actions `assembleRelease` passed on this commit (run 50868545083). This verifies compilation/package assembly only; device playback/header behavior still needs testing.
 - Next feature candidates from upstream are playlist/database improvements and playback manager features. They are not being bulk-copied: Room schema changes and player speed/skip-silence managers require compatibility and lifecycle integration review. Yt-dlp/Jellyfin-related work remains excluded.
+
+
+## M3U regression fixture sync (2026-12-22)
+- Added upstream's regression fixture for issue #508 to mpvX's existing M3UParserTest: a playlist containing multiple plain radio stream URLs plus an .m3u8 stream entry must parse as four normal playlist items (not be misclassified as an HLS segment playlist).
+- This is a test-only addition; it does not change parsing behavior or add any yt-dlp/Jellyfin integration.
+- Commit: 58ba966a8bf59c9645f1dd4add2274ae70fb5c52. Awaiting PR CI for this commit.
