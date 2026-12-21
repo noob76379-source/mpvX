@@ -34,11 +34,15 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew assembleRelease
 
+      # Pull-request builds validate compilation without requiring release secrets.
+      # Only pushes to master produce signed release artifacts.
       - name: Decode keystore
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/mpvX.jks"
 
       - name: Sign and verify APKs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         env:
           KEYSTORE: ${{ runner.temp }}/mpvX.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -67,30 +71,35 @@ jobs:
           done
 
       - name: Upload arm64-v8a Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: mpvX-arm64-v8a-release-signed-${{ env.SHORT_SHA }}
           path: app/build/outputs/apk/release/app-arm64-v8a-release-signed.apk
 
       - name: Upload armeabi-v7a Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: mpvX-armeabi-v7a-release-signed-${{ env.SHORT_SHA }}
           path: app/build/outputs/apk/release/app-armeabi-v7a-release-signed.apk
 
       - name: Upload universal Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: mpvX-universal-release-signed-${{ env.SHORT_SHA }}
           path: app/build/outputs/apk/release/app-universal-release-signed.apk
 
       - name: Upload x86 Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: mpvX-x86-release-signed-${{ env.SHORT_SHA }}
           path: app/build/outputs/apk/release/app-x86-release-signed.apk
 
       - name: Upload x86_64 Artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: mpvX-x86_64-release-signed-${{ env.SHORT_SHA }}
