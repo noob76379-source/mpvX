@@ -278,14 +278,18 @@ class MPVView(
   // fresh native handles created after the previous one was destroyed while the
   // JVM stayed alive (e.g. via MediaPlaybackService).
   private val observedProps =
-    mapOf(
+    listOf(
       "pause" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "paused-for-cache" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
+      "seeking" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
+      "core-idle" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "video-params/aspect" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "video-params/w" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
+      // Integer position and fractional position are consumed by separate mpv-lib caches.
       "time-pos" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+      "time-pos" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "duration" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "volume-max" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "track-list" to MPVLib.MpvFormat.MPV_FORMAT_NODE,
@@ -295,6 +299,7 @@ class MPVView(
       "volume" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "hwdec-current" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "media-title" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
+      "path" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "demuxer-cache-duration" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "cache-buffering-state" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "audio-delay" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
@@ -302,6 +307,8 @@ class MPVView(
       "sub-speed" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "sub-scale" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "sub-pos" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+      "secondary-sub-scale" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      "secondary-sub-pos" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "sub-bold" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "sub-italic" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "sub-justify" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
