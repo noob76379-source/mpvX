@@ -21,18 +21,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="xyz.mpv.rex.permission.BIND_YTDL_ADDON" />
     
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="false" />
 
-    <queries>
-        <package android:name="xyz.mpv.rex.addon.ytdl" />
-        <intent>
-            <action android:name="xyz.mpv.rex.addon.ytdl.BIND_SERVICE" />
-        </intent>
-    </queries>
 
     <application
         android:name=".App"
