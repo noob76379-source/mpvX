@@ -1,32 +1,41 @@
-# Rex Player v6.0.0 Upstream Sync Notes
+# Rex Player v6.0.0 Sync Audit — mpvX
 
 Target upstream: https://github.com/mpvRex/REX-Player
-Target upstream release: v6.0.0
+Release tag: v6.0.0 (commit 63fdaa00736d105ce8712b67f3d634558e9f4f16)
+Current upstream master: 9cb1da59edee24374876f1303d3e58ddcdcb000d
 Working branch: rex-upstream-sync-v6-no-addons
-Base branch: master (kept unchanged)
+Base: mpvX master (unchanged)
 
-## Requirements
-- Keep mpvX app identity and branding.
-- Sync upstream v6.0.0 features and fixes where compatible.
-- Do not bring in the optional REX Ytdlp companion-addon integration.
-- Do not bring in Jellyfin integration.
-- Remove community links/references.
-- Preserve mpvX-specific features and existing user data.
-- Verify database migrations, app ID/install continuity, dependencies, native libmpv, and CI before considering merge.
+## Status
+- Branch is a safe audit workspace; no bulk upstream source port has been applied yet.
+- mpvX master is untouched.
+- Source comparison of upstream v6.0.0 tag to current upstream master: 39 commits / 143 changed files.
+- Upstream v6.0.0 includes major UI/player changes; current master includes subsequent fixes and enhancements.
+- Current mpvX baseline is versionName 4.5.4 / versionCode 214; upstream v6.0.0 is 6.0.0 / 218.
+- Both projects currently use applicationId/namespace xyz.mpv.rex. Preserve for update continuity.
+- mpvX has custom branding, README, features, and project-specific modifications; do not replace wholesale.
 
-## Initial configuration differences
-- mpvX currently reports versionName 4.5.4 / versionCode 214.
-- Upstream v6.0.0 reports versionName 6.0.0 / versionCode 218.
-- Both currently use namespace/applicationId xyz.mpv.rex; preserve this for upgrade compatibility.
-- Upstream has newer AGP/Kotlin versions and mpv-lib dependency; these require build validation rather than blind copying.
-- mpvX root project name is mpvX; upstream root project name is mpvEx. Keep mpvX.
-- Upstream has additional AIDL build support and a temporary perf build type; assess whether each is required before adopting.
+## Upstream master changes spotted since v6.0.0
+- Playlist data/repository and Room DB changes, plus schema versions 21 and 22.
+- Browser, playlists, You/Recently Played, Shorts and player UI changes.
+- Player controls, gesture, playlist loading, playback state, MPV view and activity changes.
+- New player managers: audio envelope/scanning, audio filter manager, playback speed controller, skip-silence manager.
+- New media utilities: playback-state keys, system CJK font resolver, YouTube utilities, artwork cache.
+- Build configuration, manifest, translations and additional unit tests.
+- Some yt-dlp IPC/client files are also touched; these must be carefully reviewed to avoid importing addon integration or unnecessarily changing the existing baseline client.
+- No Jellyfin files appear in this upstream v6.0.0-to-current-master comparison. Do not import Jellyfin modules or addon UI.
 
-## Sync approach
-1. Compare source trees and identify upstream changes vs mpvX custom code.
-2. Port upstream changes in small logical batches, excluding Ytdlp and Jellyfin feature paths.
-3. Keep mpvX branding, app identity, community-link removals, and custom behavior.
-4. Review Room schema/migrations, preferences, navigation, playback lifecycle, permissions, native dependencies, and release config.
-5. Run CI and build/test variants; document any checks that cannot be run here.
+## Safety rules for the port
+1. Keep app ID, namespace, app name/icon, mpvX branding and root project name.
+2. Keep user data and Room migrations safe; never delete DB/preferences or replace schemas without checking migrations.
+3. Exclude REX Ytdlp companion addon-specific settings, install prompts, deep links, IPC hooks and integrations unless an existing mpvX behavior explicitly needs them.
+4. Exclude Jellyfin integration entirely.
+5. Remove community links/references if present; preserve open-source license/attribution obligations.
+6. Port upstream changes in small batches, reviewing diff and tests for each.
+7. Do not merge into master or claim a successful build until CI/build and migration checks pass.
 
-This is a migration checklist, not a claim that the sync or tests are complete.
+## Next steps
+- Compare mpvX master against upstream v6.0.0/current master to map divergence and custom features.
+- Audit the database and player lifecycle changes first.
+- Port non-addon independent changes, with explicit review of Ytdl-related touched files.
+- Build/test locally or via GitHub Actions; report blockers honestly.
