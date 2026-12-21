@@ -36,6 +36,7 @@ Base: mpvX master (unchanged)
 
 ## Changes applied so far
 - Updated the `mpv-lib` dependency from mpvX baseline `v0.0.9` to upstream current `v0.1.2` (upstream v6.0.0 tag uses `v0.1.0`). This is a contained native playback-engine dependency update; app ID and database files remain untouched.
+- Added upstream `OptionedLoadGate.kt`, a small decision helper for a known mini-player playlist navigation fix when the SurfaceView is absent. The helper is currently unconnected to mpvX call paths; it is groundwork only, not a claimed functional fix. Integrating it requires a reviewed `MPVView`/playlist loading port.
 - Not yet build-verified. Native library API/runtime compatibility and actual playback need CI/device testing before treating this as release-ready.
 
 ## Next steps
