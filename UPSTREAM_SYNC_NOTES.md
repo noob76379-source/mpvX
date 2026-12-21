@@ -44,3 +44,11 @@ Base: mpvX master (unchanged)
 - Audit the database and player lifecycle changes first.
 - Port non-addon independent changes, with explicit review of Ytdl-related touched files.
 - Build/test locally or via GitHub Actions; report blockers honestly.
+
+
+## Playback-load integration review (2026-12-21)
+- Reviewed upstream `MPVView.playFileWithOptions(...)` and its `surfaceCreated()` pending-load flush against mpvX's `PlayerActivity.loadPlaylistItemInternal()`.
+- mpvX currently issues playlist loads as a direct `MPVLib.command("loadfile", playableUri)` from a background coroutine; it does not use upstream's per-file optioned-load path. Therefore the upstream pending-optioned-load mechanism cannot be wired in as a simple replacement without changing load-option semantics and lifecycle timing.
+- Kept the helper unconnected rather than force an unsafe integration. It is not a user-facing fix yet.
+- Upstream MPVView also contains independent changes to observed property registration, subtitle regional-font resolution, audio performance/filter handling, autoplay preferences, and teardown guards. These require their own preference/API/behavior checks and should be ported as separate batches, not by replacing mpvX's custom MPVView.
+- Next safe source-port target is a contained upstream player improvement with a matching mpvX call path; broad PlayerActivity/PlayerViewModel or Room migrations remain blocked pending a full diff and build/test pass.
