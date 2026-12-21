@@ -2,9 +2,12 @@ name: CI/CD Build
 
 on:
   pull_request:
+  push:
+    branches:
+      - master
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -16,15 +19,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Generate short SHA
-        id: set-short-sha
-        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> $GITHUB_ENV
+        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'adopt'
-          java-version: 17
-          cache: 'gradle'
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
@@ -32,28 +34,68 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew assembleRelease
 
-      - name: Upload app-arm64-v8a Artifact
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/mpvX.jks"
+
+      - name: Sign and verify APKs
+        env:
+          KEYSTORE: ${{ runner.temp }}/mpvX.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+
+          for apk in app/build/outputs/apk/release/*-release-unsigned.apk; do
+            echo "Signing: $apk"
+
+            signed="${apk%-unsigned.apk}-signed.apk"
+
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE" \
+              --ks-pass "pass:$KEYSTORE_PASSWORD" \
+              --key-pass "pass:$KEY_PASSWORD" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --out "$signed" \
+              "$apk"
+
+            "$APKSIGNER" verify --verbose "$signed"
+
+            echo "Successfully signed and verified: $signed"
+          done
+
+      - name: Upload arm64-v8a Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REX-Player-arm64-v8a-release-unsigned-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
-      - name: Upload app-armeabi-v7a Artifact
+          name: mpvX-arm64-v8a-release-signed-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/release/app-arm64-v8a-release-signed.apk
+
+      - name: Upload armeabi-v7a Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REX-Player-armeabi-v7a-release-unsigned-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk
-      - name: Upload app-universal Artifact
+          name: mpvX-armeabi-v7a-release-signed-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/release/app-armeabi-v7a-release-signed.apk
+
+      - name: Upload universal Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REX-Player-universal-release-unsigned-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/release/app-universal-release-unsigned.apk
-      - name: Upload app-x86 Artifact
+          name: mpvX-universal-release-signed-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/release/app-universal-release-signed.apk
+
+      - name: Upload x86 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REX-Player-x86-release-unsigned-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/release/app-x86-release-unsigned.apk
-      - name: Upload app-x86_64 Artifact
+          name: mpvX-x86-release-signed-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/release/app-x86-release-signed.apk
+
+      - name: Upload x86_64 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REX-Player-x86_64-release-unsigned-${{ env.SHORT_SHA }}
-          path: app/build/outputs/apk/release/app-x86_64-release-unsigned.apk
+          name: mpvX-x86_64-release-signed-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/release/app-x86_64-release-signed.apk
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mpvX.jks"
