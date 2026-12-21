@@ -58,3 +58,10 @@ Base: mpvX master (unchanged)
 - Ported upstream `SystemCjkFontResolver.kt` into mpvX and updated `MPVView.setupSubtitlesOptions()` to use its effective font resolution for both primary and secondary subtitles when the user's custom font preference is blank.
 - This is a contained font-rendering improvement; it does not alter the user's selected custom font or database/preferences schema.
 - Resolver source was copied from upstream master. Android API/build compatibility and real-device font rendering are not verified yet; validate on API 29+ and older supported devices, including non-CJK locale and Japanese/Korean/Chinese regional settings.
+
+
+## Property observer registration improvement (2026-12-21)
+- Ported the upstream observer-registration pattern to mpvX `MPVView`: switched the property collection from a map to a list so the same property can be observed in two formats.
+- Added registrations for `time-pos` as both INT64 and DOUBLE, plus `seeking`, `core-idle`, `path`, and secondary subtitle scale/position properties used by the current upstream player.
+- This matters because the mpv-lib property cache is process-scoped; property reads can otherwise appear stale or stop notifying after native MPV teardown/recreation, and separate format caches require separate observer registrations.
+- Kept existing mpvX property observers and custom MPVView behavior. Build and lifecycle/device verification are still pending.
