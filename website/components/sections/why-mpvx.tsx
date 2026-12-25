@@ -31,9 +31,10 @@ export function WhyMpvXSection() {
           </h2>
 
           <p className="mx-auto max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-            mpvX is built around one thing: watching videos. Unlike apps packed
-            with Shorts, feeds, and constant content updates, mpvX keeps the
-            experience focused on playback—without the distractions.
+            Unlike REX Player, mpvX is built around one thing: watching videos.
+            It avoids unnecessary extras like Shorts, feeds, and constant
+            content updates, keeping the experience focused on playback—without
+            the distractions.
           </p>
 
           <p className="mt-7 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
