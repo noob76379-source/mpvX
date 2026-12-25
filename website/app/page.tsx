@@ -12,6 +12,7 @@ import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { HeroSection } from "@/components/sections/hero";
 import { ScreenshotsSection } from "@/components/sections/screenshots";
+import { WhyMpvXSection } from "@/components/sections/why-mpvx";
 import {
   getLatestRelease,
   getRepositoryContributors,
@@ -34,6 +35,7 @@ export default async function Home() {
         stars={repoStats?.stars}
         contributors={userContributors?.length}
       />
+      <WhyMpvXSection />
       <FeaturesSection />
       <DownloadsSection downloadUrl={latestRelease?.html_url} />
       <ScreenshotsSection />
