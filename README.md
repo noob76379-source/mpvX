@@ -31,6 +31,12 @@ Under the hood, it combines the playback power of **libmpv** with a modern **Jet
 
 > **Fast. Clean. Flexible. Yours.**
 
+## ◈ A focused playback experience
+
+Unlike REX Player, mpvX is built around one thing: watching videos. It avoids unnecessary extras like Shorts, feeds, and constant content updates, keeping the experience focused on playback—without the distractions.
+
+> **Just playback, without the distractions.**
+
 ## ◈ Showcase
 
 <div align="center">
